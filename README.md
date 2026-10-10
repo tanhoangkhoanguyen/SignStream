@@ -34,3 +34,27 @@ is first on `PATH`.
 
 On Windows, if `torch.onnx.export` crashes with `UnicodeEncodeError`, set
 `PYTHONUTF8=1`.
+
+## C++ build
+
+Requirements (Windows):
+- Visual Studio 2026 Build Tools with the "Desktop development with C++" workload
+- CMake 3.25+
+- [vcpkg](https://learn.microsoft.com/vcpkg/get_started/get-started), with
+  `VCPKG_ROOT` set to its folder
+
+```powershell
+git clone https://github.com/microsoft/vcpkg.git $HOME\vcpkg
+& $HOME\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+setx VCPKG_ROOT $HOME\vcpkg   # then open a new terminal
+
+cmake --preset default         # first run builds OpenCV + ffmpeg (slow)
+cmake --build --preset release
+```
+
+Binaries land in `build\Release\`, with required DLLs copied next to them.
+
+```powershell
+.\build\Release\hello_cv.exe data\sample.mp4   # prints resolution, fps, frame counts
+.\build\Release\hello_cv.exe --camera          # shows one webcam frame
+```

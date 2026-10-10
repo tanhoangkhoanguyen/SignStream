@@ -1,0 +1,22 @@
+{
+  "name": "signstream",
+  "version-string": "0.1.0",
+  "builtin-baseline": "e456309491fd875487bf02b8a0dca76c1b1b00cc",
+  "dependencies": [
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "ffmpeg",
+        "highgui",
+        "jpeg",
+        "png",
+        "thread",
+        "intrinsics",
+        { "name": "msmf", "platform": "windows" },
+        { "name": "dshow", "platform": "windows" },
+        { "name": "win32ui", "platform": "windows" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,12 @@
+# Python 3.12 (see .python-version)
+mediapipe==1.1.0
+# MediaPipe depends on opencv-contrib-python; installing opencv-python too
+# would give two conflicting cv2 packages.
+opencv-contrib-python==5.0.0.93
+numpy==2.5.3
+torch==2.14.1
+onnx==1.23.2
+# Required by torch.onnx.export (torch >= 2.9 exporter).
+onnxscript==0.7.2
+onnxruntime==1.31.0
+pytest==9.1.1

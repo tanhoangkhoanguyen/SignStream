@@ -1,0 +1,24 @@
+# Build
+build/
+out/
+cmake-build-*/
+vcpkg_installed/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data and models (large, not versioned)
+data/*
+!data/.gitkeep
+models/*
+!models/.gitkeep
+*.npy
+*.mp4
+
+# IDE
+.vs/
+.idea/

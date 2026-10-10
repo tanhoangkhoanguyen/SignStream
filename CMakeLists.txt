@@ -18,5 +18,8 @@ endif()
 find_package(OpenCV REQUIRED COMPONENTS core imgproc videoio highgui)
 message(STATUS "OpenCV ${OpenCV_VERSION}")
 
+include(cmake/OnnxRuntime.cmake)
+message(STATUS "ONNX Runtime ${ORT_VERSION}")
+
 add_executable(hello_cv apps/hello_cv.cpp)
 target_link_libraries(hello_cv PRIVATE ${OpenCV_LIBS})

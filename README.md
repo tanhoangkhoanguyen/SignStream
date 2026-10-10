@@ -17,3 +17,20 @@ code on webcam frames, so training and serving share one preprocessing path.
 | `bench/`  | Benchmark scripts and results            |
 | `data/`   | Local datasets (not versioned)           |
 | `models/` | Local ONNX models (not versioned)        |
+
+## Python setup
+
+Requires [uv](https://docs.astral.sh/uv/getting-started/installation/). uv downloads
+Python 3.12 (pinned in `.python-version`) if it is not installed.
+
+```sh
+uv venv
+uv pip install -r requirements.txt
+uv run pytest
+```
+
+Run Python through `uv run` so the project `.venv` is used, not whatever `python`
+is first on `PATH`.
+
+On Windows, if `torch.onnx.export` crashes with `UnicodeEncodeError`, set
+`PYTHONUTF8=1`.

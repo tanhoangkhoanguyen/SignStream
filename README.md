@@ -1,6 +1,6 @@
 # SignStream
 
-Real-time hand-sign recognition (Naruto/JJK hand seals and an ASL subset) built as a
+Real-time hand-sign recognition (Jujutsu Kaisen domain expansions and summons) built as a
 C++ inference pipeline. An offline ETL turns videos into normalized hand-landmark
 tensors using multithreaded decode and batched ONNX Runtime inference, benchmarked
 against a Python/MediaPipe baseline. A PyTorch sequence model is trained on those

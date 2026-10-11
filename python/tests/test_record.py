@@ -1,12 +1,17 @@
-"""Tests for record.py naming logic and the label list."""
+"""Tests for record.py and the label list."""
 
 import re
+import time
 from pathlib import Path
 
+import cv2
+import numpy as np
 import pytest
 
 from labels import LABELS
-from record import check_args, next_index, take_path
+from record import (
+    FPS, HEIGHT, MIN_FPS, WIDTH, LowFpsError, check_args, next_index, record_take, take_path,
+)
 
 PROTOCOL = Path(__file__).resolve().parents[2] / "data" / "PROTOCOL.md"
 
@@ -105,3 +110,99 @@ def test_next_index_past_999(tmp_path):
     # A 3-digit-only pattern would miss s1_1000 and overwrite it forever.
     touch(tmp_path, "s1_999.mkv", "s1_1000.mkv")
     assert next_index(tmp_path, "s1") == 1001
+
+
+# --- record_take (fake camera, no hardware) --------------------------------
+
+
+class FakeCam:
+    """Returns `frames` frames of `shape`, sleeping `delay` s per read."""
+
+    def __init__(self, frames=10_000, delay=0.0, shape=(HEIGHT, WIDTH, 3)):
+        self.left, self.delay, self.shape = frames, delay, shape
+
+    def read(self):
+        if self.left == 0:
+            return False, None
+        self.left -= 1
+        if self.delay:
+            time.sleep(self.delay)
+        return True, np.full(self.shape, self.left % 256, np.uint8)
+
+
+class ListCam:
+    """Returns the given frames in order."""
+
+    def __init__(self, frames):
+        self.frames = iter(frames)
+
+    def read(self):
+        return True, next(self.frames)
+
+
+def frame_count(path):
+    cap = cv2.VideoCapture(str(path))
+    assert cap.isOpened(), path
+    n = 0
+    while cap.read()[0]:
+        n += 1
+    size = (cap.get(cv2.CAP_PROP_FRAME_WIDTH), cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    cap.release()
+    return n, size
+
+
+def no_files(d):
+    return list(d.iterdir()) == []
+
+
+def test_record_take_writes_full_take(tmp_path):
+    path = tmp_path / "s1_001.mkv"
+    fps = record_take(FakeCam(), path, seconds=1.0)
+    assert fps >= MIN_FPS
+    assert frame_count(path) == (FPS, (WIDTH, HEIGHT))
+    assert [p.name for p in tmp_path.iterdir()] == ["s1_001.mkv"]  # no .part left
+
+
+def test_record_take_is_lossless(tmp_path):
+    # Landmarks are extracted from the saved take, so it must be the camera's
+    # exact pixels. Noise frames: any lossy codec would change them.
+    frames = np.random.default_rng(0).integers(0, 256, (6, HEIGHT, WIDTH, 3), np.uint8)
+    path = tmp_path / "s1_001.mkv"
+    record_take(ListCam(frames), path, seconds=0.2)
+    cap = cv2.VideoCapture(str(path))
+    for want in frames:
+        ok, got = cap.read()
+        assert ok and np.array_equal(got, want)
+    assert not cap.read()[0]
+    cap.release()
+
+
+def test_record_take_calls_on_frame_per_frame(tmp_path):
+    seen = []
+    record_take(FakeCam(), tmp_path / "s1_001.mkv", seconds=1.0, on_frame=seen.append)
+    assert len(seen) == FPS
+
+
+def test_record_take_camera_dies_leaves_nothing(tmp_path):
+    with pytest.raises(RuntimeError, match="bad camera frame"):
+        record_take(FakeCam(frames=5), tmp_path / "s1_001.mkv", seconds=1.0)
+    assert no_files(tmp_path)
+
+
+def test_record_take_wrong_frame_size_leaves_nothing(tmp_path):
+    # VideoWriter only logs a warning and writes a broken file.
+    with pytest.raises(RuntimeError, match="bad camera frame"):
+        record_take(FakeCam(shape=(720, 1280, 3)), tmp_path / "s1_001.mkv", seconds=1.0)
+    assert no_files(tmp_path)
+
+
+def test_record_take_low_fps_leaves_nothing(tmp_path):
+    # 20 fps camera: 0.5 s take = 15 frames, ~0.75 s to run.
+    with pytest.raises(LowFpsError):
+        record_take(FakeCam(delay=1 / 20), tmp_path / "s1_001.mkv", seconds=0.5)
+    assert no_files(tmp_path)
+
+
+def test_record_take_missing_dir_fails_loudly(tmp_path):
+    with pytest.raises(RuntimeError, match="cannot write"):
+        record_take(FakeCam(), tmp_path / "nope" / "s1_001.mkv", seconds=1.0)

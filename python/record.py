@@ -3,12 +3,19 @@
 Takes are saved as data/raw/self/<label>/<session>_<idx>.mkv.
 """
 
+import os
 import re
+import time
 from pathlib import Path
+
+import cv2
 
 from labels import LABELS
 
 RAW_DIR = Path(__file__).resolve().parents[1] / "data" / "raw" / "self"
+
+WIDTH, HEIGHT, FPS = 640, 480, 30
+MIN_FPS = 28  # webcams drop FPS in dim light; such takes play back too fast
 
 _SESSION_RE = re.compile(r"s\d+")
 _TAKE_RE = re.compile(r"s\d+_(\d{3,})\.mkv")
@@ -33,3 +40,57 @@ def next_index(label_dir: Path, session: str) -> int:
         if (m := _TAKE_RE.fullmatch(p.name))
     ]
     return max(used, default=0) + 1
+
+
+class LowFpsError(RuntimeError):
+    pass
+
+
+def open_camera(index: int = 0) -> cv2.VideoCapture:
+    cap = cv2.VideoCapture(index, cv2.CAP_MSMF)
+    cap.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
+    cap.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
+    cap.set(cv2.CAP_PROP_FPS, FPS)
+    ok, frame = False, None
+    for _ in range(10):  # first frames are often dark while exposure settles
+        ok, frame = cap.read()
+    if not ok or frame.shape[:2] != (HEIGHT, WIDTH):
+        cap.release()
+        raise RuntimeError(f"camera {index} does not give {WIDTH}x{HEIGHT} frames")
+    return cap
+
+
+def record_take(cap, path: Path, seconds: float, on_frame=None) -> float:
+    """Stream one take to disk and return the measured FPS.
+
+    Writes to a .part file and renames it only when complete, so a crash or a
+    low-FPS take never leaves a bad file in the dataset.
+    """
+    n = round(seconds * FPS)
+    tmp = path.with_name(f"{path.stem}.part.mkv")
+    # HuffYUV: lossless (extraction sees the camera's exact pixels) and fast
+    # enough to encode inside the 33 ms frame budget (FFV1 is not).
+    writer = cv2.VideoWriter(str(tmp), cv2.VideoWriter_fourcc(*"HFYU"), FPS, (WIDTH, HEIGHT))
+    if not writer.isOpened():
+        raise RuntimeError(f"cannot write {tmp}")
+    fps = 0.0
+    try:
+        for i in range(n):
+            ok, frame = cap.read()
+            # VideoWriter only warns on wrong-size frames, so check each.
+            if not ok or frame.shape[:2] != (HEIGHT, WIDTH):
+                raise RuntimeError(f"bad camera frame {i}/{n}")
+            if i == 0:
+                start = time.perf_counter()  # skip the wait for the first frame
+            writer.write(frame)
+            if on_frame:
+                on_frame(frame)
+        fps = (n - 1) / (time.perf_counter() - start)
+    finally:
+        writer.release()
+        if fps < MIN_FPS:
+            tmp.unlink(missing_ok=True)
+    if fps < MIN_FPS:
+        raise LowFpsError(f"camera ran at {fps:.1f} fps (< {MIN_FPS}); add light")
+    os.replace(tmp, path)
+    return fps

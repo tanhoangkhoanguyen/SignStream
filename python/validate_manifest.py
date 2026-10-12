@@ -6,16 +6,20 @@
 import csv
 import os
 import sys
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
 
+from labels import LABELS
 from record import FPS, HEIGHT, WIDTH
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "data" / "manifest.csv"
+REPORT = ROOT / "data" / "manifest_report.txt"
 CODEC = "HFYU"  # record.py's lossless codec
+SPLITS = ("train", "val", "test")
 
 
 def probe(path: Path) -> str | None:
@@ -59,6 +63,25 @@ def check_all(rows: list[dict], root: Path, workers: int | None = None) -> dict[
         return {r["path"]: p for r, p in zip(rows, problems) if p}
 
 
+def report(rows: list[dict], bad: dict[str, str]) -> str:
+    """Take counts per label and split, empty splits, and bad takes. No
+    timestamps, so the committed report only changes when the data does."""
+    counts = Counter((r["label"], r["split"]) for r in rows)
+    w = max(map(len, LABELS))
+    lines = [f"takes: {len(rows)}  bad: {len(bad)}", "",
+             f"{'label':<{w}}" + "".join(f"{s:>7}" for s in (*SPLITS, "total"))]
+    empty = []
+    for label in LABELS:
+        n = [counts[label, s] for s in SPLITS]
+        lines.append(f"{label:<{w}}" + "".join(f"{x:>7}" for x in (*n, sum(n))))
+        empty += [f"{label} ({s})" for s, x in zip(SPLITS, n) if x == 0]
+    if empty:
+        lines += ["", "Empty split: " + ", ".join(empty)]
+    if bad:
+        lines += ["", "Bad takes:", *(f"  {p}: {e}" for p, e in bad.items())]
+    return "\n".join(lines) + "\n"
+
+
 def main() -> int:
     if not MANIFEST.is_file():
         print(f"error: {MANIFEST} not found, run build_manifest.py first", file=sys.stderr)
@@ -66,9 +89,9 @@ def main() -> int:
     with MANIFEST.open(newline="", encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     bad = check_all(rows, ROOT)
-    for path, problem in bad.items():
-        print(f"BAD {path}: {problem}", file=sys.stderr)
-    print(f"{len(rows)} takes, {len(bad)} bad")
+    text = report(rows, bad)
+    REPORT.write_text(text, encoding="utf-8", newline="\n")  # written even if bad, to debug
+    print(text, end="")
     return 1 if bad else 0
 
 

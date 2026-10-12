@@ -27,6 +27,7 @@ Python 3.12 (pinned in `.python-version`) if it is not installed.
 ```sh
 uv venv
 uv pip install -r requirements.txt
+uv run python python/get_models.py   # MediaPipe hand model -> models/
 uv run pytest
 ```
 

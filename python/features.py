@@ -3,6 +3,7 @@
 import numpy as np
 
 BOX_MARGIN = 1.2  # box side = 1.2 x the hand's longer side
+N_FEATURES = 2 * 21 * 4 + 2  # both hands + wrist vector = 170
 
 
 def hand_boxes(frames: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -32,3 +33,17 @@ def normalize_hands(frames: np.ndarray, boxes) -> np.ndarray:
     out[..., 3] = 1
     out *= valid[..., None, None]
     return out
+
+
+def wrist_vector(frames: np.ndarray, boxes) -> np.ndarray:
+    """(T, 2): (wrist 1 - wrist 0) / mean box side; (0, 0) unless both hands valid."""
+    _, side, valid = boxes
+    d = (frames[:, 1, 0, :2] - frames[:, 0, 0, :2]) / side.mean(axis=1, keepdims=True)
+    return d * valid.all(axis=1, keepdims=True)
+
+
+def normalize(frames: np.ndarray) -> np.ndarray:
+    """(T, 2, 21, 4) raw pixels -> (T, 170) model input."""
+    boxes = hand_boxes(frames)
+    hands = normalize_hands(frames, boxes).reshape(len(frames), -1)
+    return np.concatenate([hands, wrist_vector(frames, boxes)], axis=1)

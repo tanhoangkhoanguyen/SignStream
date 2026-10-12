@@ -1,9 +1,9 @@
-"""Tests for features: per-hand box normalization."""
+"""Tests for features: per-hand box normalization and the wrist vector."""
 
 import numpy as np
 import pytest
 
-from features import hand_boxes, normalize_hands
+from features import N_FEATURES, hand_boxes, normalize, normalize_hands, wrist_vector
 
 RNG = np.random.default_rng(0)
 
@@ -86,3 +86,55 @@ def test_keeps_shape_and_dtype():
     f = frames((hand(0, 0, 10, 10), None))
     out = norm(f)
     assert out.shape == f.shape and out.dtype == np.float32
+
+
+# --- wrist vector / normalize ----------------------------------------------
+
+
+def pair(dx_px, dy_px, side=80):
+    """Two square hands with box side `side`; wrist 1 = wrist 0 + (dx_px, dy_px)."""
+    w = side / 1.2
+    return hand(100, 100, w, w), hand(100 + dx_px, 100 + dy_px, w, w)
+
+
+def wrists(f):
+    return wrist_vector(f, hand_boxes(f))
+
+
+def test_wrist_vector_matches_format_example():
+    # FORMAT.md: wrists 100 px apart horizontally, both boxes 80 px -> dx = 1.25.
+    np.testing.assert_allclose(wrists(frames(pair(100, 0))), [[1.25, 0]], atol=1e-5)
+
+
+def test_wrist_vector_uses_mean_box_side():
+    a = hand(100, 100, 100 / 1.2, 100 / 1.2)  # box 100
+    b = hand(200, 160, 50 / 1.2, 50 / 1.2)  # box 50
+    np.testing.assert_allclose(wrists(frames((a, b))), [[100 / 75, 60 / 75]], atol=1e-5)
+
+
+def test_wrist_vector_is_slot_1_minus_slot_0():
+    a, b = pair(100, -30)
+    np.testing.assert_allclose(wrists(frames((b, a))), -wrists(frames((a, b))), atol=1e-5)
+
+
+def test_wrist_vector_zero_unless_both_hands_valid():
+    a, b = pair(100, 0)
+    tiny = hand(300, 300, 0.5, 0.5)
+    assert not wrists(frames((a, None), (None, b), (a, tiny))).any()
+
+
+def test_normalize_layout():
+    f = frames(pair(100, 20), (hand(0, 0, 30, 40), None))
+    out = normalize(f)
+    assert out.shape == (2, N_FEATURES) == (2, 170) and out.dtype == np.float32
+    np.testing.assert_array_equal(out[:, :168], norm(f).reshape(2, -1))
+    np.testing.assert_array_equal(out[:, 168:], wrists(f))
+
+
+def test_normalize_invariant_to_position_and_distance():
+    # Same pose elsewhere in the frame, closer to the camera.
+    f = frames(pair(100, 20), pair(-60, 45, side=120))
+    moved = f.copy()
+    moved[..., :3] *= 1.7
+    moved[..., :2] += [[[[-80.0, 35.0]]]]
+    np.testing.assert_allclose(normalize(moved), normalize(f), atol=1e-5)

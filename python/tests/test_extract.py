@@ -1,5 +1,6 @@
 """Tests for extract: hand slots, pixel conversion, video extraction."""
 
+import csv
 from pathlib import Path
 from types import SimpleNamespace as NS
 
@@ -7,8 +8,9 @@ import cv2
 import numpy as np
 import pytest
 
-from extract import assign_slots, extract_take, to_frame
+from extract import assign_slots, extract_all, extract_take, to_frame
 from get_models import HAND_LANDMARKER
+from shards import LandmarkStore
 
 RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
 needs_model = pytest.mark.skipif(not HAND_LANDMARKER.is_file(),
@@ -80,14 +82,19 @@ def test_to_frame_no_hands():
     assert not to_frame(NS(hand_landmarks=[], handedness=[]), (480, 640, 3)).any()
 
 
+def blank_video(path, frames=5):
+    """Small HFYU video with no hands."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"HFYU"), 30, (160, 120))
+    for i in range(frames):
+        out.write(np.full((120, 160, 3), i * 50 % 256, np.uint8))
+    out.release()
+    return path
+
+
 @needs_model
 def test_no_hand_video_gives_empty_frames(tmp_path):
-    path = tmp_path / "blank.mkv"
-    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"HFYU"), 30, (160, 120))
-    for v in range(0, 250, 50):
-        out.write(np.full((120, 160, 3), v, np.uint8))
-    out.release()
-    frames = extract_take(path)
+    frames = extract_take(blank_video(tmp_path / "blank.mkv"))
     assert frames.shape == (5, 2, 21, 4) and frames.dtype == np.float32
     assert not frames.any()
 
@@ -107,3 +114,20 @@ def test_real_take(take):
     assert np.isin(presence, (0, 1)).all()
     assert (presence.min(axis=2) == presence.max(axis=2)).all()  # per hand
     assert not frames[presence == 0].any()  # missing hand is all zeros
+
+
+@needs_model
+def test_extract_all_writes_every_manifest_take(tmp_path):
+    lengths = {"self/nue/s1_000": 3, "self/nue/s1_001": 5, "self/idle/s2_000": 2}
+    for take_id, n in lengths.items():
+        blank_video(tmp_path / "data/raw" / f"{take_id}.mkv", n)
+    manifest = tmp_path / "manifest.csv"
+    with manifest.open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["take_id", "path"])
+        w.writerows([t, f"data/raw/{t}.mkv"] for t in lengths)
+    assert extract_all(manifest, tmp_path, tmp_path / "landmarks") == 3
+    store = LandmarkStore(tmp_path / "landmarks")
+    assert list(store.index) == list(lengths)  # all takes, manifest order
+    for take_id, n in lengths.items():
+        assert store.load_take(take_id).shape == (n, 2, 21, 4)

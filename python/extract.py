@@ -1,9 +1,13 @@
 """Python reference extractor: video -> (T, 2, 21, 4) landmarks (see docs/FORMAT.md).
 
+    uv run python python/extract.py   # data/manifest.csv -> data/landmarks/
+
 Used for the baseline benchmark and the C++ parity test; training data comes
 from the C++ extractor.
 """
 
+import csv
+import sys
 from pathlib import Path
 
 import cv2
@@ -12,6 +16,10 @@ import numpy as np
 from mediapipe.tasks.python import BaseOptions, vision
 
 from get_models import HAND_LANDMARKER
+from shards import LANDMARKS_DIR, ShardWriter
+
+ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = ROOT / "data" / "manifest.csv"
 
 # Detector settings; the C++ extractor must use the same (docs/FORMAT.md).
 DETECTION = dict(num_hands=2, min_hand_detection_confidence=0.5,
@@ -75,3 +83,32 @@ def extract_take(path: Path, model: Path = HAND_LANDMARKER) -> np.ndarray:
     finally:
         cap.release()
     return np.array(frames, np.float32).reshape(-1, 2, 21, 4)
+
+
+def extract_all(manifest: Path, root: Path, out_dir: Path) -> int:
+    """Extract every manifest take into shards under out_dir. Returns the take count.
+
+    Takes go in manifest order, one at a time (the single-process baseline).
+    Paths in the manifest are relative to root.
+    """
+    with manifest.open(newline="", encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    with ShardWriter(out_dir) as writer:
+        for i, r in enumerate(rows, 1):
+            writer.add(r["take_id"], extract_take(root / r["path"]))
+            print(f"[{i}/{len(rows)}] {r['take_id']}", flush=True)
+    return len(rows)
+
+
+def main() -> int:
+    for path, hint in ((MANIFEST, "build_manifest.py"), (HAND_LANDMARKER, "get_models.py")):
+        if not path.is_file():
+            print(f"error: {path} not found, run {hint} first", file=sys.stderr)
+            return 1
+    n = extract_all(MANIFEST, ROOT, LANDMARKS_DIR)
+    print(f"wrote {n} takes to {LANDMARKS_DIR}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

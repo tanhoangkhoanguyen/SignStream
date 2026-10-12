@@ -1,9 +1,18 @@
-"""Tests for extract: hand slot assignment."""
+"""Tests for extract: hand slots, pixel conversion, video extraction."""
 
+from pathlib import Path
+from types import SimpleNamespace as NS
+
+import cv2
 import numpy as np
 import pytest
 
-from extract import assign_slots
+from extract import assign_slots, extract_take, to_frame
+from get_models import HAND_LANDMARKER
+
+RAW = Path(__file__).resolve().parents[2] / "data" / "raw"
+needs_model = pytest.mark.skipif(not HAND_LANDMARKER.is_file(),
+                                 reason="run python/get_models.py")
 
 
 def hand(wrist_x, rest_x=None, seed=0):
@@ -57,3 +66,44 @@ def test_one_hand_by_handedness(label, slot):
 def test_more_than_two_hands_raises():
     with pytest.raises(ValueError, match="at most 2"):
         assign_slots(np.stack([hand(1), hand(2), hand(3)]), ["Left"] * 3)
+
+
+def test_to_frame_scales_to_pixels_z_like_x():
+    lm = NS(x=0.5, y=0.25, z=0.1)
+    result = NS(hand_landmarks=[[lm] * 21], handedness=[[NS(category_name="Left")]])
+    frame = to_frame(result, (480, 640, 3))
+    np.testing.assert_allclose(frame[1, :, :3], np.tile([320, 120, 64], (21, 1)), rtol=1e-6)
+    assert not frame[0].any() and (frame[1, :, 3] == 1).all()
+
+
+def test_to_frame_no_hands():
+    assert not to_frame(NS(hand_landmarks=[], handedness=[]), (480, 640, 3)).any()
+
+
+@needs_model
+def test_no_hand_video_gives_empty_frames(tmp_path):
+    path = tmp_path / "blank.mkv"
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"HFYU"), 30, (160, 120))
+    for v in range(0, 250, 50):
+        out.write(np.full((120, 160, 3), v, np.uint8))
+    out.release()
+    frames = extract_take(path)
+    assert frames.shape == (5, 2, 21, 4) and frames.dtype == np.float32
+    assert not frames.any()
+
+
+def test_unreadable_video_raises(tmp_path):
+    with pytest.raises(OSError, match="cannot read"):
+        extract_take(tmp_path / "missing.mkv")
+
+
+@needs_model
+@pytest.mark.parametrize("take", sorted(RAW.rglob("*.mkv"))[:3] or
+                         [pytest.param(None, marks=pytest.mark.skip("no takes in data/raw"))])
+def test_real_take(take):
+    frames = extract_take(take)
+    presence = frames[..., 3]
+    assert len(frames) > 0 and presence.any()  # a take shows a sign
+    assert np.isin(presence, (0, 1)).all()
+    assert (presence.min(axis=2) == presence.max(axis=2)).all()  # per hand
+    assert not frames[presence == 0].any()  # missing hand is all zeros

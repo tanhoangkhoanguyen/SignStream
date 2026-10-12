@@ -34,10 +34,12 @@ Landmark order is MediaPipe's: 0 = wrist, 9 = middle finger MCP, etc.
 
 ## Hand slots
 
-Slot 0 = the person's right hand, slot 1 = left hand.
+Slot 0 = the hand on the left of the image, usually the person's right hand
+(raw frames); slot 1 = the other hand.
 
 - **Two hands:** the hand whose wrist has the smaller `x` gets slot 0 (on raw
-  frames the person's right hand appears on the left of the image).
+  frames the person's right hand appears on the left of the image). Equal `x`:
+  keep MediaPipe's detection order.
 - **One hand:** MediaPipe handedness: `Right` → slot 0, `Left` → slot 1
   (checked on raw frames).
 

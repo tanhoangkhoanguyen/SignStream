@@ -89,20 +89,30 @@ different label order.
 
 ### Hand slot swap rate
 
-Crossed signs (e.g. `nue`) are crossed from the first frame. If the wrists line
-up vertically, the x order can flip between frames: hand shapes swap slots and
-the wrist vector flips sign.
+Decision: order two hands by wrist x (FORMAT.md) and measure first.
 
-Measure the swap rate (share of frames whose order differs from the previous
-frame) per label, per split and on the continuous recording. Risk: low in
-train but high in realtime. If it hurts accuracy, fixes cheapest first:
+- **Crossed every frame** (e.g. `nue`): the right hand lands in slot 1, but
+  always, in training and realtime alike. Consistent, so harmless.
+- **Risk 1, flips:** wrists lined up vertically → the x order flips between
+  frames: hand shapes swap slots and the wrist vector flips sign.
+- **Risk 2, mixed:** the same sign sometimes crossed, sometimes not.
+- **Risk 3, wrong handedness:** with one hand visible, MediaPipe may label it
+  wrongly, so it lands in the wrong slot.
+
+Measure per label, per split and on the continuous recording: swap rate
+(share of two-hand frames whose order differs from the previous frame) and
+how often one-hand frames get the wrong handedness. Watch for low in train
+but high in realtime. If it hurts accuracy, fixes cheapest first:
 
 1. Order by hand centre instead of wrist.
 2. Hysteresis: swap only if the order stays reversed by a margin for k frames.
-3. Slot-swap augmentation for that label only.
+3. Track: each hand keeps the slot nearest its previous position.
+4. Handedness for two hands too (risky: interlocked fingers confuse it).
+5. Slot-swap augmentation for that label only.
 
-Raw landmarks of both hands are stored, so slots can be reassigned at load
-time without re-recording or re-extracting.
+1–3 only need the stored landmarks (reassign at load time); 4 needs
+handedness, which is not stored, so re-extract (videos are kept until the
+benchmarks are done).
 
 ## References
 

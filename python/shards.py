@@ -67,3 +67,21 @@ def _atomic(path: Path, write, text: bool = False) -> None:
     with tmp.open("w", newline="", encoding="utf-8") if text else tmp.open("wb") as f:
         write(f)
     os.replace(tmp, path)
+
+
+class LandmarkStore:
+    """Read takes by take_id. The index is read once; each shard is
+    memory-mapped on first use, so loading a take reads only its frames."""
+
+    def __init__(self, root: Path = LANDMARKS_DIR):
+        with (root / "index.csv").open(newline="", encoding="utf-8") as f:
+            self.index = {r["take_id"]: (r["shard"], int(r["offset"]), int(r["length"]))
+                          for r in csv.DictReader(f)}
+        self._root, self._shards = root, {}
+
+    def load_take(self, take_id: str) -> np.ndarray:
+        """(T, 2, 21, 4) float32, a copy (safe to modify)."""
+        shard, offset, length = self.index[take_id]
+        if shard not in self._shards:
+            self._shards[shard] = np.load(self._root / shard, mmap_mode="r")
+        return np.array(self._shards[shard][offset:offset + length])

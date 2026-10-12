@@ -81,8 +81,9 @@ Under `data/landmarks/`:
 - `shard_000.npy`, `shard_001.npy`, …: `float32`, shape `(N, 2, 21, 4)`. Takes
   are concatenated along the frame axis. A shard holds whole takes only and is
   at most 64 MB (~99k frames).
-- `index.csv`: `take_id, shard, offset, length`. `offset` and `length` are in
-  frames: frame `i` of a take = `shard[offset + i]`.
+- `index.csv`: `take_id, shard, offset, length`. `shard` is the file name
+  (`shard_000.npy`); `offset` and `length` are in frames: frame `i` of a take =
+  `shard[offset + i]`.
 
 Every take in `data/manifest.csv` has exactly one row in `index.csv`. All
 frames are stored; cleaning drops frames at load time by `(take_id, i)`.

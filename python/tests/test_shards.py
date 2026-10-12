@@ -1,11 +1,12 @@
-"""Tests for shards: packing takes into shards and writing the index."""
+"""Tests for shards: packing takes into shards, the index, and reading back."""
 
 import csv
 
 import numpy as np
 import pytest
 
-from shards import INDEX_COLUMNS, ShardWriter
+import shards
+from shards import INDEX_COLUMNS, LandmarkStore, ShardWriter
 
 FRAME_BYTES = 2 * 21 * 4 * 4
 
@@ -76,3 +77,39 @@ def test_refuses_to_overwrite(tmp_path):
         w.add("t", take(2))
     with pytest.raises(FileExistsError):
         ShardWriter(tmp_path)
+
+
+# --- LandmarkStore ---------------------------------------------------------
+
+
+def test_round_trip_across_shards(tmp_path):
+    takes = {f"self/nue/s1_{i:03d}": take(n, i) for i, n in enumerate([4, 6, 1, 9, 3])}
+    with ShardWriter(tmp_path, shard_bytes=10 * FRAME_BYTES) as w:
+        for take_id, frames in takes.items():
+            w.add(take_id, frames)
+    store = LandmarkStore(tmp_path)
+    assert list(store.index) == list(takes)
+    for take_id, frames in takes.items():
+        got = store.load_take(take_id)
+        np.testing.assert_array_equal(got, frames)
+        assert got.dtype == np.float32 and type(got) is np.ndarray  # a copy, not a memmap
+
+
+def test_each_shard_opened_once(tmp_path, monkeypatch):
+    with ShardWriter(tmp_path) as w:
+        for i in range(5):
+            w.add(f"t{i}", take(2, i))
+    opened = []
+    real_load = np.load
+    monkeypatch.setattr(shards.np, "load", lambda p, **kw: opened.append(p) or real_load(p, **kw))
+    store = LandmarkStore(tmp_path)
+    for i in range(5):
+        store.load_take(f"t{i}")
+    assert len(opened) == 1
+
+
+def test_unknown_take_id_raises(tmp_path):
+    with ShardWriter(tmp_path) as w:
+        w.add("t", take(2))
+    with pytest.raises(KeyError):
+        LandmarkStore(tmp_path).load_take("missing")

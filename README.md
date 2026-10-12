@@ -58,3 +58,21 @@ Binaries land in `build\Release\`, with required DLLs copied next to them.
 .\build\Release\hello_cv.exe data\sample.mp4   # prints resolution, fps, frame counts
 .\build\Release\hello_cv.exe --camera          # shows one webcam frame
 ```
+
+## Recording takes
+
+Follow [data/PROTOCOL.md](data/PROTOCOL.md). One label per run:
+
+```sh
+uv run python python/record.py --label nue --session s1 --seconds N
+```
+
+| Key       | Action                                           |
+|-----------|--------------------------------------------------|
+| `Space`   | 10 s countdown to form the sign, then record N s |
+| `D`       | Delete the last take from this run               |
+| `Q`/`Esc` | Quit                                             |
+
+Takes go to `data/raw/self/<label>/<session>_<idx>.mkv` (lossless HuffYUV,
+local only). Re-running continues the numbering and never overwrites. A take
+below 28 fps is dropped (usually too little light).

@@ -130,6 +130,9 @@ class FakeCam:
             time.sleep(self.delay)
         return True, np.full(self.shape, self.left % 256, np.uint8)
 
+    def release(self):
+        self.released = True
+
 
 class ListCam:
     """Returns the given frames in order."""
@@ -289,3 +292,53 @@ def test_run_take_has_requested_length(tmp_path, keys):
     keys += " "
     run(tmp_path, seconds=0.5)
     assert frame_count(tmp_path / "nue" / "s1_001.mkv")[0] == 15
+
+
+# --- main (CLI) ------------------------------------------------------------
+
+
+@pytest.fixture
+def cli(monkeypatch, tmp_path, keys):
+    """main() with a fake camera and data/raw/self redirected to tmp_path."""
+    cams = []
+
+    def fake_open(index):
+        cams.append(FakeCam())
+        return cams[-1]
+
+    monkeypatch.setattr(record, "open_camera", fake_open)
+    monkeypatch.setattr(record, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(record.run, "__defaults__", (0,))  # countdown
+    monkeypatch.setattr(cv2, "destroyAllWindows", lambda: None)
+    return cams
+
+
+@pytest.mark.parametrize("argv", [
+    ["--label", "tiger", "--session", "s1", "--seconds", "1"],  # unknown label
+    ["--label", "nue", "--session", "1", "--seconds", "1"],     # bad session
+    ["--label", "nue", "--seconds", "1"],                       # missing session
+    ["--label", "nue", "--session", "s1"],                      # missing seconds
+    ["--label", "nue", "--session", "s1", "--seconds", "0"],    # empty take
+    ["--label", "nue", "--session", "s1", "--seconds", "-1"],
+])
+def test_main_rejects_bad_args_before_opening_camera(cli, argv):
+    with pytest.raises(SystemExit) as e:
+        record.main(argv)
+    assert e.value.code == 2
+    assert cli == []  # camera never opened
+
+
+def test_main_records_and_releases_camera(cli, keys, tmp_path):
+    keys += " "
+    assert record.main(["--label", "nue", "--session", "s2", "--seconds", "0.2"]) == 0
+    assert names(tmp_path / "nue") == ["s2_001.mkv"]
+    assert cli[0].released
+
+
+def test_main_camera_error_exits_1(cli, monkeypatch, capsys):
+    def broken(index):
+        raise RuntimeError("camera 3 does not give 640x480 frames")
+
+    monkeypatch.setattr(record, "open_camera", broken)
+    assert record.main(["--label", "nue", "--session", "s1", "--seconds", "1", "--camera", "3"]) == 1
+    assert "camera 3" in capsys.readouterr().err

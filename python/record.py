@@ -1,10 +1,14 @@
 """Record labeled webcam takes (see data/PROTOCOL.md).
 
 Takes are saved as data/raw/self/<label>/<session>_<idx>.mkv.
+
+    uv run python python/record.py --label nue --session s1 --seconds N
 """
 
+import argparse
 import os
 import re
+import sys
 import time
 from pathlib import Path
 
@@ -54,6 +58,8 @@ class LowFpsError(RuntimeError):
 
 def open_camera(index: int = 0) -> cv2.VideoCapture:
     cap = cv2.VideoCapture(index, cv2.CAP_MSMF)
+    if not cap.isOpened():
+        raise RuntimeError(f"cannot open camera {index}")
     cap.set(cv2.CAP_PROP_FRAME_WIDTH, WIDTH)
     cap.set(cv2.CAP_PROP_FRAME_HEIGHT, HEIGHT)
     cap.set(cv2.CAP_PROP_FPS, FPS)
@@ -147,3 +153,34 @@ def run(cap, root: Path, label: str, session: str, seconds: float,
             saved.append(path)
             idx += 1
             status = f"saved {path.name} ({fps:.1f} fps)"
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(description="Record webcam takes for one label.")
+    p.add_argument("--label", required=True, help=", ".join(LABELS))
+    p.add_argument("--session", required=True, help="s1, s2, s3, ...")
+    p.add_argument("--camera", type=int, default=0, help="camera index (default 0)")
+    p.add_argument("--seconds", type=float, required=True, help="take length")
+    args = p.parse_args(argv)
+    try:
+        check_args(args.label, args.session)
+    except ValueError as e:
+        p.error(str(e))  # exits with code 2
+    if round(args.seconds * FPS) < 2:  # FPS is measured between frames
+        p.error("--seconds must cover at least 2 frames")
+
+    try:
+        cap = open_camera(args.camera)
+        try:
+            run(cap, RAW_DIR, args.label, args.session, args.seconds)
+        finally:
+            cap.release()
+            cv2.destroyAllWindows()
+    except RuntimeError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

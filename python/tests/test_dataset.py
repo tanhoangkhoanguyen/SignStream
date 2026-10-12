@@ -1,10 +1,15 @@
-"""Tests for dataset: frame filter by required hands."""
+"""Tests for dataset: frame filter by required hands, loading a split."""
+
+import csv
 
 import numpy as np
 import pytest
+import torch
 
-from dataset import REQUIRED_SLOTS, keep_frames
+from dataset import REQUIRED_SLOTS, keep_frames, load_split
+from features import N_FEATURES, normalize
 from labels import LABELS
+from shards import ShardWriter
 
 # One frame per hand combination: (slot 0 = right, slot 1 = left) present.
 COMBOS = [(0, 0), (1, 0), (0, 1), (1, 1)]
@@ -36,3 +41,47 @@ def test_every_label_has_a_rule_and_other_signs_need_both_hands():
 
 def test_empty_take():
     assert keep_frames(take([]), "nue").shape == (0,)
+
+
+@pytest.fixture
+def data(tmp_path):
+    """Shards + manifest: three nue takes (one per split) and one idle take."""
+    rng = np.random.default_rng(0)
+    takes = {}  # take_id -> (label, split, frames)
+    for i, (label, split) in enumerate([("nue", "train"), ("nue", "val"),
+                                        ("nue", "test"), ("idle", "train")]):
+        frames = take([(1, 1)] * (3 + i))
+        frames[..., :3] = rng.random(frames[..., :3].shape) * 300
+        frames[0, 1] = 0  # first frame: left hand missing
+        takes[f"self/{label}/s1_{i:03d}"] = (label, split, frames)
+    with ShardWriter(tmp_path / "landmarks") as w:
+        for take_id, (_, _, frames) in takes.items():
+            w.add(take_id, frames)
+    with (tmp_path / "manifest.csv").open("w", newline="", encoding="utf-8") as f:
+        out = csv.writer(f)
+        out.writerow(["take_id", "label", "split"])
+        out.writerows([t, label, split] for t, (label, split, _) in takes.items())
+    return tmp_path, takes
+
+
+def test_load_split_keeps_needed_frames_in_manifest_order(data):
+    root, takes = data
+    X, y = load_split("train", root / "manifest.csv", root / "landmarks")
+    nue, idle = takes["self/nue/s1_000"][2], takes["self/idle/s1_003"][2]
+    expected = np.concatenate([normalize(nue[1:]), normalize(idle)])  # nue drops frame 0
+    assert X.dtype == torch.float32 and y.dtype == torch.int64
+    np.testing.assert_array_equal(X.numpy(), expected)
+    np.testing.assert_array_equal(y.numpy(), [LABELS.index("nue")] * 2 + [LABELS.index("idle")] * 6)
+
+
+@pytest.mark.parametrize("split, take_id", [("val", "self/nue/s1_001"), ("test", "self/nue/s1_002")])
+def test_load_split_only_takes_of_that_split(data, split, take_id):
+    root, takes = data
+    X, _ = load_split(split, root / "manifest.csv", root / "landmarks")
+    np.testing.assert_array_equal(X.numpy(), normalize(takes[take_id][2][1:]))
+
+
+def test_load_split_empty(data):
+    root, _ = data
+    X, y = load_split("missing", root / "manifest.csv", root / "landmarks")
+    assert X.shape == (0, N_FEATURES) and y.shape == (0,)

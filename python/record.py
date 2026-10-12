@@ -16,6 +16,12 @@ RAW_DIR = Path(__file__).resolve().parents[1] / "data" / "raw" / "self"
 
 WIDTH, HEIGHT, FPS = 640, 480, 30
 MIN_FPS = 28  # webcams drop FPS in dim light; such takes play back too fast
+COUNTDOWN_SECONDS = 10  # time to form the sign before recording starts
+
+WINDOW = "record"
+KEY_RECORD, KEY_DISCARD = ord(" "), ord("d")
+KEYS_QUIT = (ord("q"), 27)  # 27 = Esc
+HELP = "SPACE record  D discard last  Q quit"
 
 _SESSION_RE = re.compile(r"s\d+")
 _TAKE_RE = re.compile(r"s\d+_(\d{3,})\.mkv")
@@ -94,3 +100,50 @@ def record_take(cap, path: Path, seconds: float, on_frame=None) -> float:
         raise LowFpsError(f"camera ran at {fps:.1f} fps (< {MIN_FPS}); add light")
     os.replace(tmp, path)
     return fps
+
+
+def show(frame, lines, color=(0, 255, 0), wait=False) -> int:
+    """Draw a mirrored preview (saved takes stay unmirrored) and return the key."""
+    view = cv2.flip(frame, 1)
+    for i, text in enumerate(lines):
+        cv2.putText(view, text, (10, 30 + 30 * i), cv2.FONT_HERSHEY_SIMPLEX, 0.7, color, 2)
+    cv2.imshow(WINDOW, view)
+    # pollKey refreshes the window without sleeping; waitKey(1) paces the idle loop.
+    return (cv2.waitKey(1) if wait else cv2.pollKey()) & 0xFF
+
+
+def read(cap):
+    ok, frame = cap.read()
+    if not ok:
+        raise RuntimeError("camera stopped returning frames")
+    return frame
+
+
+def run(cap, root: Path, label: str, session: str, seconds: float,
+        countdown: float = COUNTDOWN_SECONDS) -> None:
+    """Interactive loop for one label. The disk is scanned once; idx counts in memory."""
+    label_dir = root / label
+    label_dir.mkdir(parents=True, exist_ok=True)
+    idx, saved, status = next_index(label_dir, session), [], ""
+    while True:
+        info = f"{label}  next {session}_{idx:03d}  {seconds:g} s"
+        key = show(read(cap), [info, HELP, status], wait=True)
+        if key in KEYS_QUIT or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
+            return
+        if key == KEY_DISCARD and saved:
+            saved.pop().unlink()
+            idx -= 1
+            status = f"discarded {session}_{idx:03d}"
+        elif key == KEY_RECORD:
+            end = time.perf_counter() + countdown
+            while (left := end - time.perf_counter()) > 0:
+                show(read(cap), [f"{label}: {left:.1f}"], (0, 255, 255))
+            path = take_path(label_dir, session, idx)
+            try:
+                fps = record_take(cap, path, seconds, lambda f: show(f, ["REC"], (0, 0, 255)))
+            except LowFpsError as e:
+                status = str(e)
+                continue
+            saved.append(path)
+            idx += 1
+            status = f"saved {path.name} ({fps:.1f} fps)"

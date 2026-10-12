@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 
 from labels import LABELS
+import record
 from record import (
     FPS, HEIGHT, MIN_FPS, WIDTH, LowFpsError, check_args, next_index, record_take, take_path,
 )
@@ -206,3 +207,85 @@ def test_record_take_low_fps_leaves_nothing(tmp_path):
 def test_record_take_missing_dir_fails_loudly(tmp_path):
     with pytest.raises(RuntimeError, match="cannot write"):
         record_take(FakeCam(), tmp_path / "nope" / "s1_001.mkv", seconds=1.0)
+
+
+# --- run (interactive loop, GUI faked) -------------------------------------
+
+
+@pytest.fixture
+def keys(monkeypatch):
+    """Feed idle-loop keypresses from a list; 'q' once it runs out."""
+    script = []
+    monkeypatch.setattr(cv2, "imshow", lambda *a: None)
+    monkeypatch.setattr(cv2, "pollKey", lambda: -1)
+    monkeypatch.setattr(cv2, "getWindowProperty", lambda *a: 1.0)
+    monkeypatch.setattr(cv2, "waitKey", lambda ms: ord(script.pop(0) if script else "q"))
+    return script
+
+
+def run(tmp_path, cam=None, label="nue", seconds=0.2):
+    record.run(cam or FakeCam(), tmp_path, label, "s1", seconds, countdown=0)
+
+
+def names(d):
+    return sorted(p.name for p in d.iterdir())
+
+
+def test_run_records_each_space(tmp_path, keys):
+    keys += "  "
+    run(tmp_path)
+    assert names(tmp_path / "nue") == ["s1_001.mkv", "s1_002.mkv"]
+
+
+def test_run_resumes_after_existing_takes(tmp_path, keys):
+    touch(tmp_path / "nue", "s1_005.mkv")
+    keys += " "
+    run(tmp_path)
+    assert names(tmp_path / "nue") == ["s1_005.mkv", "s1_006.mkv"]
+
+
+def test_run_discard_deletes_last_and_reuses_index(tmp_path, keys):
+    keys += "  d "
+    run(tmp_path)
+    assert names(tmp_path / "nue") == ["s1_001.mkv", "s1_002.mkv"]
+
+
+def test_run_discard_never_deletes_older_takes(tmp_path, keys):
+    # Discard only undoes takes from this run, not files already on disk.
+    touch(tmp_path / "nue", "s1_001.mkv")
+    keys += "dd"
+    run(tmp_path)
+    assert names(tmp_path / "nue") == ["s1_001.mkv"]
+
+
+def test_run_low_fps_skips_take_and_keeps_index(tmp_path, keys):
+    keys += " "
+    run(tmp_path, cam=FakeCam(delay=1 / 20))
+    assert names(tmp_path / "nue") == []
+
+
+@pytest.mark.parametrize("quit_key", ["q", ""])
+def test_run_quit_keys(tmp_path, keys, quit_key):
+    keys += quit_key + " "  # the space after quit must not record
+    run(tmp_path)
+    assert names(tmp_path / "nue") == []
+
+
+def test_run_window_closed_quits(tmp_path, keys, monkeypatch):
+    monkeypatch.setattr(cv2, "getWindowProperty", lambda *a: 0.0)
+    keys += " "
+    run(tmp_path)
+    assert names(tmp_path / "nue") == []
+
+
+def test_run_camera_dies_raises(tmp_path, keys):
+    keys += " "
+    with pytest.raises(RuntimeError, match="camera"):
+        run(tmp_path, cam=FakeCam(frames=3))
+    assert names(tmp_path / "nue") == []
+
+
+def test_run_take_has_requested_length(tmp_path, keys):
+    keys += " "
+    run(tmp_path, seconds=0.5)
+    assert frame_count(tmp_path / "nue" / "s1_001.mkv")[0] == 15

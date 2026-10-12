@@ -15,6 +15,7 @@ __pycache__/
 data/*
 !data/.gitkeep
 !data/PROTOCOL.md
+!data/manifest_report.txt
 models/*
 !models/.gitkeep
 *.npy

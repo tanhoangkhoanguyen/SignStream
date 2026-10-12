@@ -17,6 +17,7 @@ code on webcam frames, so training and serving share one preprocessing path.
 | `bench/`  | Benchmark scripts and results            |
 | `data/`   | Local datasets (not versioned)           |
 | `models/` | Local ONNX models (not versioned)        |
+| `docs/`   | Specs shared by Python and C++           |
 
 ## Python setup
 
@@ -76,3 +77,8 @@ uv run python python/record.py --label nue --session s1 --seconds N
 Takes go to `data/raw/self/<label>/<session>_<idx>.mkv` (lossless HuffYUV,
 local only). Re-running continues the numbering and never overwrites. A take
 below 28 fps is dropped (usually too little light).
+
+## References
+
+- Boháček & Hrúz, [Sign Pose-based Transformer for Word-level Sign Language Recognition](https://openaccess.thecvf.com/content/WACV2022W/HADCV/html/Bohacek_Sign_Pose-Based_Transformer_for_Word-Level_Sign_Language_Recognition_WACVW_2022_paper.html), WACV Workshops 2022
+- Köpüklü et al., [Real-time Hand Gesture Detection and Classification Using CNNs](https://arxiv.org/abs/1901.10323), FG 2019

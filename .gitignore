@@ -19,6 +19,7 @@ data/*
 models/*
 !models/.gitkeep
 *.npy
+!python/tests/golden/*.npy
 *.mp4
 
 # IDE

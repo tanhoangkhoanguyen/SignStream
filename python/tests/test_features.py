@@ -1,5 +1,7 @@
 """Tests for features: per-hand box normalization and the wrist vector."""
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -138,3 +140,20 @@ def test_normalize_invariant_to_position_and_distance():
     moved[..., :3] *= 1.7
     moved[..., :2] += [[[[-80.0, 35.0]]]]
     np.testing.assert_allclose(normalize(moved), normalize(f), atol=1e-5)
+
+
+# --- golden files (C++ parity) ---------------------------------------------
+
+GOLDEN = Path(__file__).parent / "golden"
+
+
+def test_matches_golden():
+    # C++ normalize must reproduce the same files.
+    x = np.load(GOLDEN / "normalize_in.npy")
+    np.testing.assert_allclose(normalize(x), np.load(GOLDEN / "normalize_out.npy"), atol=1e-6)
+
+
+def test_golden_covers_missing_hands():
+    present = (np.load(GOLDEN / "normalize_in.npy")[:, :, 0, 3] > 0).tolist()
+    for case in ([True, True], [True, False], [False, True], [False, False]):
+        assert case in present

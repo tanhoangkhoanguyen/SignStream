@@ -1,4 +1,10 @@
-"""Annotated frames for manual cleaning (docs/TRAINING.md, Clean)."""
+"""Annotated frames for manual cleaning (docs/TRAINING.md, Clean).
+
+Each frame kept by the automatic filter becomes data/review/<take_id>_<frame>.jpg.
+Deleting an image drops that frame from training.
+"""
+
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -25,3 +31,24 @@ def draw_hands(image: np.ndarray, frame: np.ndarray) -> None:
             cv2.line(image, pts[a], pts[b], color, 1, cv2.LINE_AA)
         for p in pts:
             cv2.circle(image, p, 3, color, -1)
+
+
+def image_path(review_dir: Path, take_id: str, i: int) -> Path:
+    return review_dir / f"{take_id}_{i:05d}.jpg"
+
+
+def export_take(video: Path, frames: np.ndarray, keep: np.ndarray,
+                review_dir: Path, take_id: str) -> None:
+    """Write each kept frame of the take's video as a JPEG with its landmarks drawn."""
+    image_path(review_dir, take_id, 0).parent.mkdir(parents=True, exist_ok=True)
+    cap = cv2.VideoCapture(str(video))
+    try:
+        for i, (frame, kept) in enumerate(zip(frames, keep)):
+            ok, image = cap.read() if kept else (cap.grab(), None)  # grab skips BGR conversion
+            if not ok:
+                raise OSError(f"{video}: frame {i} of {len(frames)} does not decode")
+            if kept:
+                draw_hands(image, frame)
+                cv2.imwrite(str(image_path(review_dir, take_id, i)), image)
+    finally:
+        cap.release()

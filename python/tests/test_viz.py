@@ -1,9 +1,11 @@
-"""Tests for viz: landmark drawing."""
+"""Tests for viz: landmark drawing, review image export."""
 
+import cv2
 import numpy as np
+import pytest
 from mediapipe.tasks.python.vision import HandLandmarksConnections
 
-from viz import HAND_CONNECTIONS, SLOT_COLORS, draw_hands
+from viz import HAND_CONNECTIONS, SLOT_COLORS, draw_hands, export_take, image_path
 
 
 def frame_with(slots):
@@ -41,3 +43,32 @@ def test_missing_hand_is_not_drawn():
     blank = np.zeros_like(image)
     draw_hands(blank, frame_with([]))
     assert not blank.any()
+
+
+def video(path, n):
+    """HFYU video whose frame i is filled with gray level 20 * i."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    out = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"HFYU"), 30, (320, 240))
+    for i in range(n):
+        out.write(np.full((240, 320, 3), 20 * i, np.uint8))
+    out.release()
+    return path
+
+
+def test_export_take_writes_kept_frames_annotated(tmp_path):
+    frames = np.stack([frame_with([0])] * 4)
+    export_take(video(tmp_path / "v.mkv", 4), frames, np.array([True, False, True, False]),
+                tmp_path / "review", "self/nue/s1_000")
+    written = sorted(p.relative_to(tmp_path / "review").as_posix()
+                     for p in (tmp_path / "review").rglob("*.jpg"))
+    assert written == ["self/nue/s1_000_00000.jpg", "self/nue/s1_000_00002.jpg"]
+    image = cv2.imread(str(image_path(tmp_path / "review", "self/nue/s1_000", 2)))
+    assert abs(int(image[230, 310, 0]) - 40) <= 3  # background of video frame 2 (JPEG)
+    x, y = frames[2, 0, 0, :2].astype(int)
+    np.testing.assert_allclose(image[y, x], SLOT_COLORS[0], atol=40)  # wrist drawn
+
+
+def test_export_take_short_video_raises(tmp_path):
+    with pytest.raises(OSError, match="frame 2 of 3"):
+        export_take(video(tmp_path / "v.mkv", 2), np.stack([frame_with([0])] * 3),
+                    np.ones(3, bool), tmp_path / "review", "t")

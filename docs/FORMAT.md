@@ -11,6 +11,12 @@ swap and every two-hand sign breaks.
 
 A mirrored source (e.g. a selfie video) must be un-mirrored first.
 
+## Detector
+
+MediaPipe hand landmarker (`models/hand_landmarker.task`, from
+`python/get_models.py`) in VIDEO mode: `num_hands = 2`, detection, presence and
+tracking confidence all 0.5. Frame `i` has timestamp `round(i × 1000 / fps)` ms.
+
 ## Per-frame tensor
 
 `float32`, shape `(2, 21, 4)`: 2 hand slots × 21 landmarks × `(x, y, z, presence)`.
@@ -34,10 +40,12 @@ Landmark order is MediaPipe's: 0 = wrist, 9 = middle finger MCP, etc.
 
 ## Hand slots
 
-Slot 0 = the person's right hand, slot 1 = left hand.
+Slot 0 = the hand on the left of the image, usually the person's right hand
+(raw frames); slot 1 = the other hand.
 
 - **Two hands:** the hand whose wrist has the smaller `x` gets slot 0 (on raw
-  frames the person's right hand appears on the left of the image).
+  frames the person's right hand appears on the left of the image). Equal `x`:
+  keep MediaPipe's detection order.
 - **One hand:** MediaPipe handedness: `Right` → slot 0, `Left` → slot 1
   (checked on raw frames).
 
@@ -81,8 +89,9 @@ Under `data/landmarks/`:
 - `shard_000.npy`, `shard_001.npy`, …: `float32`, shape `(N, 2, 21, 4)`. Takes
   are concatenated along the frame axis. A shard holds whole takes only and is
   at most 64 MB (~99k frames).
-- `index.csv`: `take_id, shard, offset, length`. `offset` and `length` are in
-  frames: frame `i` of a take = `shard[offset + i]`.
+- `index.csv`: `take_id, shard, offset, length`. `shard` is the file name
+  (`shard_000.npy`); `offset` and `length` are in frames: frame `i` of a take =
+  `shard[offset + i]`.
 
 Every take in `data/manifest.csv` has exactly one row in `index.csv`. All
 frames are stored; cleaning drops frames at load time by `(take_id, i)`.

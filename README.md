@@ -52,6 +52,7 @@ setx VCPKG_ROOT $HOME\vcpkg   # then open a new terminal
 
 cmake --preset default         # first run builds OpenCV + ffmpeg (slow)
 cmake --build --preset release
+ctest --preset release         # C++ unit tests (GoogleTest)
 ```
 
 Binaries land in `build\Release\`, with required DLLs copied next to them.

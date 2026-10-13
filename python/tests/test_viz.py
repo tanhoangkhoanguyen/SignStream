@@ -1,11 +1,15 @@
 """Tests for viz: landmark drawing, review image export."""
 
+import csv
+
 import cv2
 import numpy as np
 import pytest
 from mediapipe.tasks.python.vision import HandLandmarksConnections
 
-from viz import HAND_CONNECTIONS, SLOT_COLORS, draw_hands, export_take, image_path
+from shards import ShardWriter
+from viz import (EXPORTED, HAND_CONNECTIONS, SLOT_COLORS, draw_hands, export_all,
+                 export_take, image_path)
 
 
 def frame_with(slots):
@@ -72,3 +76,24 @@ def test_export_take_short_video_raises(tmp_path):
     with pytest.raises(OSError, match="frame 2 of 3"):
         export_take(video(tmp_path / "v.mkv", 2), np.stack([frame_with([0])] * 3),
                     np.ones(3, bool), tmp_path / "review", "t")
+
+
+def test_export_all_skips_exported_takes_so_deletions_stay(tmp_path):
+    ids = ["self/nue/s1_000", "self/nue/s1_001"]
+    with ShardWriter(tmp_path / "landmarks") as w:
+        for t in ids:
+            w.add(t, np.stack([frame_with([0, 1])] * 2))
+            video(tmp_path / f"{t}.mkv", 2)
+    manifest = tmp_path / "manifest.csv"
+    with manifest.open("w", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerows([["take_id", "path", "label"], [ids[0], f"{ids[0]}.mkv", "nue"]])
+    review = tmp_path / "review"
+    args = (manifest, tmp_path, tmp_path / "landmarks", review)
+    assert export_all(*args) == 1
+    image_path(review, ids[0], 1).unlink()  # reviewer deletes a frame
+    with manifest.open("a", newline="", encoding="utf-8") as f:
+        csv.writer(f).writerow([ids[1], f"{ids[1]}.mkv", "nue"])  # a new take
+    assert export_all(*args) == 1
+    assert not image_path(review, ids[0], 1).exists()
+    assert image_path(review, ids[1], 1).exists()
+    assert (review / EXPORTED).read_text(encoding="utf-8").split() == ids

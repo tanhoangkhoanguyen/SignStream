@@ -1,4 +1,4 @@
-"""Tests for dataset: loading a split, batching."""
+"""Tests for dataset: loading a split, manual cleaning, batching."""
 
 import csv
 
@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 import torch
 
+from clean import EXPORTED, image_path
 from dataset import batches, load_split
 from features import N_FEATURES, normalize
 from labels import LABELS
@@ -32,9 +33,13 @@ def data(tmp_path):
     return tmp_path, takes
 
 
+def paths(root):
+    return root / "manifest.csv", root / "landmarks", root / "review"
+
+
 def test_load_split_keeps_needed_frames_in_manifest_order(data):
     root, takes = data
-    X, y = load_split("train", root / "manifest.csv", root / "landmarks")
+    X, y = load_split("train", *paths(root))
     nue, idle = takes["self/nue/s1_000"][2], takes["self/idle/s1_003"][2]
     expected = np.concatenate([normalize(nue[1:]), normalize(idle)])  # nue drops frame 0
     assert X.dtype == torch.float32 and y.dtype == torch.int64
@@ -45,14 +50,28 @@ def test_load_split_keeps_needed_frames_in_manifest_order(data):
 @pytest.mark.parametrize("split, take_id", [("val", "self/nue/s1_001"), ("test", "self/nue/s1_002")])
 def test_load_split_only_takes_of_that_split(data, split, take_id):
     root, takes = data
-    X, _ = load_split(split, root / "manifest.csv", root / "landmarks")
+    X, _ = load_split(split, *paths(root))
     np.testing.assert_array_equal(X.numpy(), normalize(takes[take_id][2][1:]))
 
 
 def test_load_split_empty(data):
     root, _ = data
-    X, y = load_split("missing", root / "manifest.csv", root / "landmarks")
+    X, y = load_split("missing", *paths(root))
     assert X.shape == (0, N_FEATURES) and y.shape == (0,)
+
+
+def test_load_split_drops_deleted_images_of_exported_takes_only(data):
+    root, takes = data
+    review = root / "review"
+    nue, idle = "self/nue/s1_000", "self/idle/s1_003"
+    for i in (1, 2):  # nue frame 0 never exported (no left hand); frame 1 deleted
+        image_path(review, nue, i).parent.mkdir(parents=True, exist_ok=True)
+        image_path(review, nue, i).touch()
+    image_path(review, nue, 1).unlink()
+    (review / EXPORTED).write_text(nue + "\n", encoding="utf-8")  # idle not exported
+    X, _ = load_split("train", *paths(root))
+    expected = np.concatenate([normalize(takes[nue][2][[2]]), normalize(takes[idle][2])])
+    np.testing.assert_array_equal(X.numpy(), expected)
 
 
 def samples(n=10):

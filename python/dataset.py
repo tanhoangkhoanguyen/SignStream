@@ -7,24 +7,31 @@ import numpy as np
 import torch
 
 from build_manifest import MANIFEST
-from clean import keep_frames
+from clean import REVIEW_DIR, keep_frames, reviewed_frames
 from features import N_FEATURES, normalize
 from labels import LABELS
 from shards import LANDMARKS_DIR, LandmarkStore
 
+
 def load_split(split: str, manifest: Path = MANIFEST,
-               landmarks: Path = LANDMARKS_DIR) -> tuple[torch.Tensor, torch.Tensor]:
+               landmarks: Path = LANDMARKS_DIR,
+               review_dir: Path = REVIEW_DIR) -> tuple[torch.Tensor, torch.Tensor]:
     """Kept frames of one split, normalized once: X (N, 170) float32, y (N,) int64.
 
-    One sample = one frame. Takes come in manifest order; y is the index in LABELS.
+    Kept = has the hands the sign needs and, for exported takes, its review image
+    was not deleted. One sample = one frame. Takes come in manifest order; y is
+    the index in LABELS.
     """
     with manifest.open(newline="", encoding="utf-8") as f:
         rows = [r for r in csv.DictReader(f) if r["split"] == split]
-    store = LandmarkStore(landmarks)
+    store, reviewed = LandmarkStore(landmarks), reviewed_frames(review_dir)
     xs, ys = [np.empty((0, N_FEATURES), np.float32)], [np.empty(0, np.int64)]
     for r in rows:
         frames = store.load_take(r["take_id"])
-        frames = frames[keep_frames(frames, r["label"])]
+        keep = keep_frames(frames, r["label"])
+        if r["take_id"] in reviewed:
+            keep &= np.isin(np.arange(len(frames)), reviewed[r["take_id"]])
+        frames = frames[keep]
         xs.append(normalize(frames))
         ys.append(np.full(len(frames), LABELS.index(r["label"]), np.int64))
     return torch.from_numpy(np.concatenate(xs)), torch.from_numpy(np.concatenate(ys))

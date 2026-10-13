@@ -21,3 +21,20 @@ def keep_frames(frames: np.ndarray, label: str) -> np.ndarray:
 
 def image_path(review_dir: Path, take_id: str, i: int) -> Path:
     return review_dir / f"{take_id}_{i:05d}.jpg"
+
+
+def reviewed_frames(review_dir: Path) -> dict[str, list[int]]:
+    """{take_id: frames whose image is still there}, for exported takes only.
+
+    Takes not exported yet are absent, so they are not cleaned by hand. One walk
+    over review_dir instead of one file check per frame.
+    """
+    done = review_dir / EXPORTED
+    if not done.is_file():
+        return {}
+    kept = {take_id: [] for take_id in done.read_text(encoding="utf-8").split()}
+    for path in review_dir.rglob("*.jpg"):
+        take_id, _, i = path.relative_to(review_dir).as_posix().removesuffix(".jpg").rpartition("_")
+        if take_id in kept:
+            kept[take_id].append(int(i))
+    return kept

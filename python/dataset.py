@@ -36,3 +36,14 @@ def load_split(split: str, manifest: Path = MANIFEST,
         xs.append(normalize(frames))
         ys.append(np.full(len(frames), LABELS.index(r["label"]), np.int64))
     return torch.from_numpy(np.concatenate(xs)), torch.from_numpy(np.concatenate(ys))
+
+
+def batches(X: torch.Tensor, y: torch.Tensor, batch_size: int, shuffle: bool = False,
+            generator: torch.Generator | None = None):
+    """Yield (X[idx], y[idx]) per batch, every sample once; the last batch may be smaller.
+
+    One gather per batch instead of a DataLoader collating samples one by one.
+    """
+    order = torch.randperm(len(X), generator=generator) if shuffle else torch.arange(len(X))
+    for idx in order.split(batch_size):
+        yield X[idx], y[idx]

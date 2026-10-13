@@ -1,4 +1,4 @@
-"""Tests for dataset: frame filter by required hands, loading a split."""
+"""Tests for dataset: frame filter by required hands, loading a split, batching."""
 
 import csv
 
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import torch
 
-from dataset import REQUIRED_SLOTS, keep_frames, load_split
+from dataset import REQUIRED_SLOTS, batches, keep_frames, load_split
 from features import N_FEATURES, normalize
 from labels import LABELS
 from shards import ShardWriter
@@ -85,3 +85,31 @@ def test_load_split_empty(data):
     root, _ = data
     X, y = load_split("missing", root / "manifest.csv", root / "landmarks")
     assert X.shape == (0, N_FEATURES) and y.shape == (0,)
+
+
+def samples(n=10):
+    """X row i is all i, y[i] = i, so a batch shows which samples it holds."""
+    return torch.arange(n, dtype=torch.float32)[:, None].expand(n, N_FEATURES), torch.arange(n)
+
+
+def test_batches_shape_and_order():
+    X, y = samples()
+    out = list(batches(X, y, 4))
+    assert [tuple(xb.shape) for xb, _ in out] == [(4, N_FEATURES), (4, N_FEATURES), (2, N_FEATURES)]
+    assert torch.cat([yb for _, yb in out]).tolist() == list(range(10))
+
+
+def test_shuffled_batches_cover_each_sample_once_and_keep_pairs():
+    X, y = samples()
+    out = list(batches(X, y, 3, shuffle=True, generator=torch.Generator().manual_seed(0)))
+    for xb, yb in out:
+        assert (xb == yb[:, None]).all()  # X and y rows stay matched
+    order = torch.cat([yb for _, yb in out]).tolist()
+    assert sorted(order) == list(range(10)) and order != list(range(10))
+
+
+def test_shuffle_is_reproducible_with_a_seed():
+    X, y = samples()
+    run = lambda: [yb.tolist() for _, yb in
+                   batches(X, y, 3, shuffle=True, generator=torch.Generator().manual_seed(1))]
+    assert run() == run()

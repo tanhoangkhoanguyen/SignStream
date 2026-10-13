@@ -22,9 +22,13 @@ public:
     explicit ShardWriter(std::filesystem::path out_dir, std::size_t shard_bytes = kShardBytes);
 
     // frames: (T, 2, 21, 4) float32, C order. Throws std::invalid_argument on a
-    // bad size, a take longer than one shard, or a take_id already added.
+    // bad size, a take longer than one shard, or a take_id already added
+    // (in this run or already in index.csv).
     void add(const std::string& take_id, std::span<const float> frames);
     void close();
+
+    // True if the take is in index.csv or added in this run (to resume).
+    bool contains(const std::string& take_id) const { return ids_.contains(take_id); }
 
 private:
     struct Row {

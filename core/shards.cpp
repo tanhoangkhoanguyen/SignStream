@@ -39,6 +39,12 @@ ShardWriter::ShardWriter(fs::path out_dir, std::size_t shard_bytes)
       buf_(shard_bytes / sizeof(float) / kFrameFloats * kFrameFloats) {
     fs::create_directories(out_dir_);
     shard_ = next_shard(out_dir_);
+    std::ifstream index(out_dir_ / "index.csv");
+    std::string line;
+    std::getline(index, line);  // header
+    while (std::getline(index, line)) {
+        ids_.insert(line.substr(0, line.find(',')));
+    }
 }
 
 void ShardWriter::add(const std::string& take_id, std::span<const float> frames) {

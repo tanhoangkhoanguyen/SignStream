@@ -90,6 +90,21 @@ TEST_F(ShardsTest, AppendsToAnExistingDirectory) {
               "take_id,shard,offset,length\na,shard_000.npy,0,2\nb,shard_001.npy,0,2\n");
 }
 
+TEST_F(ShardsTest, ResumeKnowsIndexedTakesOnly) {
+    {
+        ShardWriter w(dir_, kCapBytes);
+        w.add("a", take(0, 6));
+        w.add("b", take(1, 6));  // flushes "a"; "b" is lost with no close()
+    }
+    ShardWriter w(dir_, kCapBytes);
+    EXPECT_TRUE(w.contains("a"));
+    EXPECT_FALSE(w.contains("b"));
+    EXPECT_FALSE(w.contains("take_id"));  // the header is not a take
+    EXPECT_THROW(w.add("a", take(0, 1)), std::invalid_argument);
+    w.add("b", take(1, 6));
+    EXPECT_TRUE(w.contains("b"));
+}
+
 TEST_F(ShardsTest, RejectsBadTakes) {
     ShardWriter w(dir_, kCapBytes);
     EXPECT_THROW(w.add("partial", std::vector<float>(kFrameFloats + 1)), std::invalid_argument);

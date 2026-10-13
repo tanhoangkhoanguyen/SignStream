@@ -21,6 +21,22 @@ message(STATUS "OpenCV ${OpenCV_VERSION}")
 include(cmake/OnnxRuntime.cmake)
 message(STATUS "ONNX Runtime ${ORT_VERSION}")
 
+find_package(GTest CONFIG REQUIRED)
+include(GoogleTest)
+enable_testing()
+
+# Shared by the extractor and the realtime app (see docs/FORMAT.md).
+add_library(signstream_core
+  core/normalize.cpp core/npy.cpp core/shards.cpp core/slots.cpp)
+target_include_directories(signstream_core PUBLIC ${CMAKE_SOURCE_DIR})
+
+add_executable(core_tests
+  core/tests/normalize_test.cpp core/tests/npy_test.cpp core/tests/shards_test.cpp
+  core/tests/slots_test.cpp)
+target_link_libraries(core_tests PRIVATE signstream_core GTest::gtest_main)
+target_compile_definitions(core_tests PRIVATE SIGNSTREAM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
+gtest_discover_tests(core_tests)
+
 add_executable(hello_cv apps/hello_cv.cpp)
 target_link_libraries(hello_cv PRIVATE ${OpenCV_LIBS})
 

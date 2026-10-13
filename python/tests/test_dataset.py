@@ -1,4 +1,4 @@
-"""Tests for dataset: frame filter by required hands, loading a split, batching."""
+"""Tests for dataset: loading a split, batching."""
 
 import csv
 
@@ -6,42 +6,10 @@ import numpy as np
 import pytest
 import torch
 
-from dataset import REQUIRED_SLOTS, batches, keep_frames, load_split
+from dataset import batches, load_split
 from features import N_FEATURES, normalize
 from labels import LABELS
 from shards import ShardWriter
-
-# One frame per hand combination: (slot 0 = right, slot 1 = left) present.
-COMBOS = [(0, 0), (1, 0), (0, 1), (1, 1)]
-
-
-def take(combos=COMBOS):
-    frames = np.zeros((len(combos), 2, 21, 4), np.float32)
-    for t, present in enumerate(combos):
-        for slot, p in enumerate(present):
-            frames[t, slot, :, :3] = 7  # non-zero points must not count as presence
-            frames[t, slot, :, 3] = p
-    return frames
-
-
-@pytest.mark.parametrize("label, kept", [
-    ("unlimited_void", [False, True, False, True]),  # right hand, left optional
-    ("nue", [False, False, False, True]),            # both hands
-    ("idle", [True, True, True, True]),              # everything, even no hands
-])
-def test_keep_frames(label, kept):
-    np.testing.assert_array_equal(keep_frames(take(), label), kept)
-
-
-def test_every_label_has_a_rule_and_other_signs_need_both_hands():
-    assert REQUIRED_SLOTS.keys() == set(LABELS)
-    for label in set(LABELS) - {"unlimited_void", "idle"}:
-        assert REQUIRED_SLOTS[label] == [0, 1]
-
-
-def test_empty_take():
-    assert keep_frames(take([]), "nue").shape == (0,)
-
 
 @pytest.fixture
 def data(tmp_path):
@@ -50,7 +18,7 @@ def data(tmp_path):
     takes = {}  # take_id -> (label, split, frames)
     for i, (label, split) in enumerate([("nue", "train"), ("nue", "val"),
                                         ("nue", "test"), ("idle", "train")]):
-        frames = take([(1, 1)] * (3 + i))
+        frames = np.ones((3 + i, 2, 21, 4), np.float32)  # both hands present
         frames[..., :3] = rng.random(frames[..., :3].shape) * 300
         frames[0, 1] = 0  # first frame: left hand missing
         takes[f"self/{label}/s1_{i:03d}"] = (label, split, frames)

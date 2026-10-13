@@ -14,11 +14,8 @@ import cv2
 import numpy as np
 
 from build_manifest import MANIFEST, ROOT
-from dataset import keep_frames
+from clean import EXPORTED, REVIEW_DIR, image_path, keep_frames
 from shards import LANDMARKS_DIR, LandmarkStore
-
-REVIEW_DIR = ROOT / "data" / "review"
-EXPORTED = "exported.txt"  # take_ids already exported, one per line
 
 # MediaPipe hand skeleton: thumb, 4 fingers, then the palm.
 HAND_CONNECTIONS = (
@@ -42,10 +39,6 @@ def draw_hands(image: np.ndarray, frame: np.ndarray) -> None:
             cv2.line(image, pts[a], pts[b], color, 1, cv2.LINE_AA)
         for p in pts:
             cv2.circle(image, p, 3, color, -1)
-
-
-def image_path(review_dir: Path, take_id: str, i: int) -> Path:
-    return review_dir / f"{take_id}_{i:05d}.jpg"
 
 
 def export_take(video: Path, frames: np.ndarray, keep: np.ndarray,

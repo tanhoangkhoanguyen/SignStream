@@ -1,4 +1,4 @@
-"""Per-frame training samples from landmark shards (see docs/TRAINING.md, Clean)."""
+"""Per-frame training samples from landmark shards."""
 
 import csv
 from pathlib import Path
@@ -7,18 +7,10 @@ import numpy as np
 import torch
 
 from build_manifest import MANIFEST
+from clean import keep_frames
 from features import N_FEATURES, normalize
 from labels import LABELS
 from shards import LANDMARKS_DIR, LandmarkStore
-
-# Hand slots each sign needs (FORMAT.md: slot 0 = right hand). idle needs none.
-REQUIRED_SLOTS = {label: [0, 1] for label in LABELS} | {"unlimited_void": [0], "idle": []}
-
-
-def keep_frames(frames: np.ndarray, label: str) -> np.ndarray:
-    """(T, 2, 21, 4) take -> (T,) bool: frames that show every hand the sign needs."""
-    return frames[:, REQUIRED_SLOTS[label], 0, 3].all(axis=1)
-
 
 def load_split(split: str, manifest: Path = MANIFEST,
                landmarks: Path = LANDMARKS_DIR) -> tuple[torch.Tensor, torch.Tensor]:

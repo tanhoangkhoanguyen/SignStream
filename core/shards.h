@@ -7,10 +7,11 @@
 #include <unordered_set>
 #include <vector>
 
+#include "core/frame.h"
+
 namespace signstream {
 
-inline constexpr std::size_t kFrameFloats = 2 * 21 * 4;  // one (2, 21, 4) frame
-inline constexpr std::size_t kShardBytes = 64 << 20;      // FORMAT.md: at most 64 MB
+inline constexpr std::size_t kShardBytes = 64 << 20;  // FORMAT.md: at most 64 MB
 
 // Packs takes into shard_NNN.npy files of whole takes plus index.csv
 // (docs/FORMAT.md, Storage). Appends to an existing directory: numbering

@@ -34,4 +34,16 @@ void normalize_hand(std::span<const float, kHandFloats> hand, const HandBox& box
     }
 }
 
+void normalize(std::span<const float, kFrameFloats> frame, std::span<float, kFeatures> out) {
+    const auto h0 = frame.first<kHandFloats>(), h1 = frame.last<kHandFloats>();
+    const HandBox b0 = hand_box(h0), b1 = hand_box(h1);
+    normalize_hand(h0, b0, out.first<kHandFloats>());
+    normalize_hand(h1, b1, out.subspan<kHandFloats, kHandFloats>());
+
+    const bool both = b0.valid && b1.valid;
+    const float mean_side = (b0.side + b1.side) / 2;
+    out[kFrameFloats] = both ? (h1[0] - h0[0]) / mean_side : 0;  // wrist = landmark 0
+    out[kFrameFloats + 1] = both ? (h1[1] - h0[1]) / mean_side : 0;
+}
+
 }  // namespace signstream

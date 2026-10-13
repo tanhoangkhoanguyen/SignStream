@@ -31,6 +31,7 @@ target_include_directories(signstream_core PUBLIC ${CMAKE_SOURCE_DIR})
 
 add_executable(core_tests core/tests/npy_test.cpp)
 target_link_libraries(core_tests PRIVATE signstream_core GTest::gtest_main)
+target_compile_definitions(core_tests PRIVATE SIGNSTREAM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(core_tests)
 
 add_executable(hello_cv apps/hello_cv.cpp)

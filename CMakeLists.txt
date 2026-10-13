@@ -26,10 +26,10 @@ include(GoogleTest)
 enable_testing()
 
 # Shared by the extractor and the realtime app (see docs/FORMAT.md).
-add_library(signstream_core core/npy.cpp)
+add_library(signstream_core core/npy.cpp core/shards.cpp)
 target_include_directories(signstream_core PUBLIC ${CMAKE_SOURCE_DIR})
 
-add_executable(core_tests core/tests/npy_test.cpp)
+add_executable(core_tests core/tests/npy_test.cpp core/tests/shards_test.cpp)
 target_link_libraries(core_tests PRIVATE signstream_core GTest::gtest_main)
 target_compile_definitions(core_tests PRIVATE SIGNSTREAM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 gtest_discover_tests(core_tests)

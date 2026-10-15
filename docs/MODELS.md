@@ -1,0 +1,75 @@
+# Hand models (ONNX)
+
+The C++ extractor runs MediaPipe's two hand models with ONNX Runtime. They are
+converted from the same `models/hand_landmarker.task` (float16 v1, sha256-pinned
+in `python/get_models.py`) that the Python extractor uses, so both run the same
+weights. Neither file is versioned.
+
+| File | Source in the `.task` |
+|------|-----------------------|
+| `models/hand_detector.onnx` | `hand_detector.tflite` (palm detector) |
+| `models/hand_landmarks_detector.onnx` | `hand_landmarks_detector.tflite` |
+
+Convert with `python/convert_models.py` (command in the README): tf2onnx 1.17.0,
+TensorFlow 2.21.0, opset 17.
+
+## Inputs
+
+Both models take one image: `input_1`, float32, NHWC, batch 1, **RGB in [0, 1]**
+(pixel / 255; from the models' metadata, `NormalizationOptions` mean 0, std 255).
+
+| Model | `input_1` shape |
+|-------|-----------------|
+| Palm detector | `[1, 192, 192, 3]` |
+| Landmark model | `[1, 224, 224, 3]` |
+
+## Palm detector outputs
+
+| Name | Shape | Meaning |
+|------|-------|---------|
+| `Identity` | `[1, 2016, 18]` | Per anchor: box (4 values) + 7 palm keypoints (x, y), raw regressions |
+| `Identity_1` | `[1, 2016, 1]` | Per anchor: score logit (ranges -19.5 to 2.9 on the check inputs) |
+
+Anchor generation and decoding (box layout, scale, sigmoid) are not in the
+model; they are worked out and verified in the Python prototype (#53).
+
+## Landmark model outputs
+
+| Name | Shape | Meaning |
+|------|-------|---------|
+| `Identity` | `[1, 63]` | 21 landmarks (x, y, z), pixels of the 224x224 crop |
+| `Identity_1` | `[1, 1]` | Hand presence probability |
+| `Identity_2` | `[1, 1]` | Probability the hand is a **right** hand (> 0.5 → `Right`) |
+| `Identity_3` | `[1, 63]` | World landmarks, metres (unused) |
+
+Checked on MediaPipe's test photos of right hands (`right_hands.jpg`) and their
+mirror image (`left_hands.jpg`), each upright hand cropped and resized to 224:
+
+- `Identity_1` was 0.995 on a hand, 0.03 on an upside-down crop (the model
+  needs the rotated crop, #18).
+- `Identity_2` was 0.927 where MediaPipe said `Right` (score 0.943) and 0.078
+  where it said `Left` (score 0.956). So it is P(right) on raw, unmirrored
+  frames, as FORMAT.md assumes.
+- `Identity` scaled back to the image was within 4 px of MediaPipe's landmarks,
+  with an axis-aligned crop instead of MediaPipe's rotated one.
+
+The metadata lists the landmark outputs in another order (handedness, presence,
+landmarks, world); the table above follows the model's actual output order.
+
+## Conversion check
+
+`convert_models.py` runs each ONNX model and its TFLite original on 20 noise
+images plus the two test photos (whole and halved), and fails if any output
+differs by more than:
+
+| Output | Max abs difference | Why |
+|--------|--------------------|-----|
+| Pixel outputs (boxes, keypoints, landmarks) | 1e-2 px | 1% of the strictest landmark budget (1 px, #19) |
+| Detector score logits | 1e-3 | Probability error ≤ 2.5e-4 near the 0.5 threshold |
+| Presence, handedness, world landmarks | 1e-4 | Compared to 0.5 thresholds; world landmarks in metres |
+
+Measured: at most 2.3e-4 px on pixel outputs and 3.9e-5 on logits. There is no
+standard tolerance for converted models, so these are set from our own error
+budgets; behaviour end to end is checked against MediaPipe in #53 and #24.
+
+Batch is fixed at 1; batching across videos (#28) needs a dynamic batch axis.

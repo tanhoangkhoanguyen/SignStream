@@ -62,6 +62,15 @@ Binaries land in `build\Release\`, with required DLLs copied next to them.
 .\build\Release\hello_cv.exe --camera          # shows one webcam frame
 ```
 
+The C++ extractor runs MediaPipe's hand models as ONNX, converted from the same
+`hand_landmarker.task` the Python extractor uses (needs TensorFlow, so it runs in
+a throwaway env; see [docs/MODELS.md](docs/MODELS.md)):
+
+```sh
+uv run --isolated --no-project --python 3.12 --with tf2onnx==1.17.0 \
+    --with tensorflow-cpu==2.21.0 --with onnxruntime==1.31.0 python python/convert_models.py
+```
+
 ## Recording takes
 
 Follow [data/PROTOCOL.md](data/PROTOCOL.md). One label per run:

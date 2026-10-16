@@ -4,8 +4,10 @@ Prototype for the C++ port: each step follows MediaPipe v1.1.0's graph and
 calculators, so the C++ code can be checked against it step by step.
 """
 
+from dataclasses import dataclass
 from itertools import groupby
 
+import cv2
 import numpy as np
 
 DETECTOR_SIZE = 192
@@ -55,3 +57,42 @@ def ssd_anchors(size: int = DETECTOR_SIZE) -> np.ndarray:
 
     # Return (2016, 2) float32: 24×24×2 + 12×12×6 = 2016 anchors.
     return np.concatenate(out).astype(np.float32)
+
+
+@dataclass
+class RotatedRect:
+    """Image region in pixels; rotation in radians, positive = clockwise on screen."""
+    cx: float
+    cy: float
+    w: float
+    h: float
+    rotation: float = 0.0
+
+
+def letterbox(width: int, height: int) -> RotatedRect:
+    """The whole image padded to a centered square (keep_aspect_ratio in the detector)."""
+    return RotatedRect(width / 2, height / 2, max(width, height), max(width, height))
+
+
+def crop(image: np.ndarray, rect: RotatedRect, size: int) -> np.ndarray:
+    """RGB uint8 image -> (size, size, 3) float32 in [0, 1]; outside the image is 0.
+
+    As MediaPipe's OpenCV ImageToTensor: rect corners -> output corners,
+    perspective warp, bilinear.
+    """
+    src = cv2.boxPoints((
+        (rect.cx, rect.cy),
+        (rect.w, rect.h),
+        np.degrees(rect.rotation)
+    ))
+    dst = np.float32([
+        [0, size], [0, 0], [size, 0], [size, size]
+    ])
+    out = cv2.warpPerspective(
+        image,
+        cv2.getPerspectiveTransform(src, dst),
+        (size, size),
+        flags=cv2.INTER_LINEAR,
+        borderMode=cv2.BORDER_CONSTANT
+    )
+    return out.astype(np.float32) / 255

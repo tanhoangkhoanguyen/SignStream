@@ -8,7 +8,8 @@ Spec (MediaPipe v1.1.0, mediapipe/): hand_detector_graph.cc for the options;
 ssd_anchors_calculator.cc (ssd_anchors), image_to_tensor_converter_opencv.cc
 and image_to_tensor_utils.cc (letterbox, crop, to_image),
 tensors_to_detections_calculator.cc (decode_palms),
-non_max_suppression_calculator.cc (weighted_nms).
+non_max_suppression_calculator.cc (weighted_nms), detections_to_rects_calculator.cc
+and rect_transformation_calculator.cc (rotation, transform_rect, palm_roi).
 
 ## References
 
@@ -182,3 +183,40 @@ def weighted_nms(boxes: np.ndarray, keypoints: np.ndarray, scores: np.ndarray
     return (np.array([o[0] for o in out]).reshape(-1, 4),
             np.array([o[1] for o in out]).reshape(-1, N_KEYPOINTS, 2),
             np.array([o[2] for o in out]))
+
+
+# DetectionsToRects + RectTransformation options from hand_detector_graph.cc.
+# The target angle is set with set_rotation_vector_target_angle(90), a field in
+# radians: 90 rad, i.e. ~116.6 deg after normalizing, not 90 deg (likely meant
+# degrees). Kept as MediaPipe runs it; checked against MediaPipe in #53.
+PALM_TARGET_ANGLE = 90.0
+PALM_SCALE = 2.6
+PALM_SHIFT_Y = -0.5
+
+
+def normalize_radians(angle: float) -> float:
+    """Angle in [-pi, pi)."""
+    return angle - 2 * np.pi * np.floor((angle + np.pi) / (2 * np.pi))
+
+
+def rotation(start: np.ndarray, end: np.ndarray, target: float) -> float:
+    """Rotation that turns the start -> end vector (pixels) to the target angle."""
+    return normalize_radians(target - np.arctan2(-(end[1] - start[1]), end[0] - start[0]))
+
+
+def transform_rect(rect: RotatedRect, scale: float, shift_y: float) -> RotatedRect:
+    """Shift along the rect's own y axis by shift_y * h, then square on the long
+    side and scale (RectTransformationCalculator, square_long, pixels)."""
+    c, s = np.cos(rect.rotation), np.sin(rect.rotation)
+    side = max(rect.w, rect.h) * scale
+    return RotatedRect(rect.cx - rect.h * shift_y * s, rect.cy + rect.h * shift_y * c,
+                       side, side, rect.rotation)
+
+
+def palm_roi(box: np.ndarray, keypoints: np.ndarray,
+             target: float = PALM_TARGET_ANGLE) -> RotatedRect:
+    """Palm box (xmin, ymin, xmax, ymax) and keypoints in image pixels -> hand ROI,
+    rotated so wrist -> middle finger MCP points to the target angle."""
+    rect = RotatedRect((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box[2] - box[0],
+                       box[3] - box[1], rotation(keypoints[0], keypoints[2], target))
+    return transform_rect(rect, PALM_SCALE, PALM_SHIFT_Y)

@@ -5,8 +5,9 @@ import warnings
 import numpy as np
 import pytest
 
-from hands_onnx import (RotatedRect, crop, decode_palms, iou, letterbox, ssd_anchors, to_image,
-                        weighted_nms)
+from hands_onnx import (PALM_TARGET_ANGLE, RotatedRect, crop, decode_palms, iou, letterbox,
+                        normalize_radians, palm_roi, rotation, ssd_anchors, to_image,
+                        transform_rect, weighted_nms)
 
 
 def test_anchor_count_matches_the_model():
@@ -159,3 +160,42 @@ def test_nms_empty_and_zero_area():
 def test_nms_threshold_is_iou_above_0_3(shift, n_out):
     _, _, s = weighted_nms(*palms(([0, 0, 2, 2], 0.9), ([shift, 0, shift + 2, 2], 0.8)))
     assert len(s) == n_out
+
+
+@pytest.mark.parametrize("angle, expected", [(0, 0), (np.pi, -np.pi), (-np.pi, -np.pi),
+                                             (3 * np.pi / 2, -np.pi / 2), (90, 90 - 28 * np.pi)])
+def test_normalize_radians(angle, expected):
+    assert normalize_radians(angle) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("end, expected", [((0, -1), 0), ((1, 0), np.pi / 2),
+                                           ((-1, 0), -np.pi / 2), ((0, 1), -np.pi)])
+def test_rotation_to_upright(end, expected):
+    # Wrist at the origin, middle finger MCP at end (image y points down).
+    assert rotation(np.zeros(2), np.array(end, float), np.pi / 2) == pytest.approx(expected)
+
+
+def test_mediapipe_target_angle_is_90_radians():
+    # As MediaPipe runs it: an upright hand gets ~-26.6 deg, not 0.
+    up = rotation(np.zeros(2), np.array([0, -1.0]), PALM_TARGET_ANGLE)
+    assert np.degrees(up) == pytest.approx(np.degrees(90 - 28 * np.pi) - 90)
+
+
+def test_transform_rect_upright():
+    # Shift by 0.5 h toward the fingers (up), square on the long side, scale.
+    r = transform_rect(RotatedRect(100, 100, 40, 20, 0), 2.6, -0.5)
+    assert (r.cx, r.cy, r.w, r.h, r.rotation) == pytest.approx((100, 90, 104, 104, 0))
+
+
+def test_transform_rect_shifts_along_the_rotated_axis():
+    # Hand pointing right (rotation +90 deg): "up" in the crop is +x in the image.
+    r = transform_rect(RotatedRect(100, 100, 40, 20, np.pi / 2), 2.6, -0.5)
+    assert (r.cx, r.cy) == pytest.approx((110, 100))
+
+
+def test_palm_roi_from_box_and_keypoints():
+    box = np.array([80, 60, 120, 100.0])
+    keypoints = np.zeros((7, 2))
+    keypoints[0], keypoints[2] = (100, 100), (140, 100)  # pointing right
+    r = palm_roi(box, keypoints, target=np.pi / 2)
+    assert (r.cx, r.cy, r.w, r.rotation) == pytest.approx((120, 80, 104, np.pi / 2))

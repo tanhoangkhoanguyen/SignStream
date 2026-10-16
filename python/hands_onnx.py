@@ -7,7 +7,8 @@ is the two model runs (~6 + ~4 ms); the numpy steps here take < 1 ms.
 Spec (MediaPipe v1.1.0, mediapipe/): hand_detector_graph.cc for the options;
 ssd_anchors_calculator.cc (ssd_anchors), image_to_tensor_converter_opencv.cc
 and image_to_tensor_utils.cc (letterbox, crop, to_image),
-tensors_to_detections_calculator.cc (decode_palms).
+tensors_to_detections_calculator.cc (decode_palms),
+non_max_suppression_calculator.cc (weighted_nms).
 
 ## References
 
@@ -144,3 +145,40 @@ def to_image(points: np.ndarray, rect: RotatedRect) -> np.ndarray:
     dx = (points[..., 0] - 0.5) * rect.w
     dy = (points[..., 1] - 0.5) * rect.h
     return np.stack([rect.cx + c * dx - s * dy, rect.cy + s * dx + c * dy], axis=-1)
+
+
+NMS_IOU = 0.3  # NonMaxSuppressionCalculator: IoU, WEIGHTED, min_suppression_threshold
+
+
+def iou(box: np.ndarray, boxes: np.ndarray) -> np.ndarray:
+    """IoU of one (4,) box with (n, 4) boxes, all xmin, ymin, xmax, ymax; 0 if no area."""
+    inter = np.prod(np.clip(np.minimum(box[2:], boxes[:, 2:]) - np.maximum(box[:2], boxes[:, :2]),
+                            0, None), axis=1)
+    union = np.prod(box[2:] - box[:2]) + np.prod(boxes[:, 2:] - boxes[:, :2], axis=1) - inter
+    return np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
+
+
+def weighted_nms(boxes: np.ndarray, keypoints: np.ndarray, scores: np.ndarray
+                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Merge overlapping palms (BlazeFace's blending), highest score first.
+
+    Each output averages the boxes and keypoints overlapping the best remaining
+    palm by more than NMS_IOU, weighted by score, and keeps the best score.
+    """
+    order = np.argsort(-scores, kind="stable")
+    boxes, keypoints, scores = boxes[order], keypoints[order], scores[order]
+    out = []
+    remaining = np.arange(len(scores))
+    while len(remaining):
+        best = remaining[0]
+        merged = iou(boxes[best], boxes[remaining]) > NMS_IOU  # includes best itself
+        if not merged.any():  # zero-area best box: MediaPipe keeps it and stops
+            out.append((boxes[best], keypoints[best], scores[best]))
+            break
+        group = remaining[merged]
+        w = scores[group] / scores[group].sum()
+        out.append((w @ boxes[group], np.tensordot(w, keypoints[group], 1), scores[best]))
+        remaining = remaining[~merged]
+    return (np.array([o[0] for o in out]).reshape(-1, 4),
+            np.array([o[1] for o in out]).reshape(-1, N_KEYPOINTS, 2),
+            np.array([o[2] for o in out]))

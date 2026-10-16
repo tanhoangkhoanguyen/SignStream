@@ -5,7 +5,8 @@ import warnings
 import numpy as np
 import pytest
 
-from hands_onnx import RotatedRect, crop, decode_palms, letterbox, ssd_anchors, to_image
+from hands_onnx import (RotatedRect, crop, decode_palms, iou, letterbox, ssd_anchors, to_image,
+                        weighted_nms)
 
 
 def test_anchor_count_matches_the_model():
@@ -108,3 +109,53 @@ def test_to_image_inverts_crop(rotation):
     v, u = np.unravel_index(out.argmax(), out.shape)
     x, y = to_image(np.array([(u + 0.5) / 160, (v + 0.5) / 160]), rect)
     assert abs(x - 100.5) < 1 and abs(y - 50.5) < 1  # pixel centers
+
+
+def palms(*boxes_scores):
+    """Boxes and scores -> (boxes, keypoints, scores); keypoint k = box corner + k."""
+    boxes = np.array([b for b, _ in boxes_scores], np.float64)
+    keypoints = boxes[:, None, :2] + np.arange(7)[None, :, None]
+    return boxes, keypoints, np.array([s for _, s in boxes_scores])
+
+
+def test_iou():
+    box = np.array([0, 0, 2, 2.0])
+    np.testing.assert_allclose(iou(box, np.array([[0, 0, 2, 2], [1, 0, 3, 2], [2, 2, 3, 3],
+                                                  [5, 5, 5, 5.0]])), [1, 1 / 3, 0, 0])
+
+
+def test_nms_blends_overlapping_palms_by_score():
+    # IoU 1/3 > 0.3: merged, weights 0.75 / 0.25; score stays the best one.
+    b, k, s = weighted_nms(*palms(([1, 0, 3, 2], 0.6), ([0, 0, 2, 2], 0.2)))
+    np.testing.assert_allclose(b, [[0.75, 0, 2.75, 2]])
+    np.testing.assert_allclose(k[0, :, 0], 0.75 + np.arange(7))
+    np.testing.assert_allclose(s, [0.6])
+
+
+def test_nms_keeps_separate_palms_best_first():
+    # IoU 0.25 <= 0.3: two hands, sorted by score.
+    b, _, s = weighted_nms(*palms(([0, 0, 2, 2], 0.6), ([1.2, 0, 3.2, 2], 0.9)))
+    np.testing.assert_allclose(b, [[1.2, 0, 3.2, 2], [0, 0, 2, 2]])
+    np.testing.assert_allclose(s, [0.9, 0.6])
+
+
+def test_nms_merges_against_the_best_box_only():
+    # c overlaps b but not the best box a: b merges into a, c stays separate.
+    b, _, s = weighted_nms(*palms(([0, 0, 2, 2], 0.9), ([0.5, 0, 2.5, 2], 0.8),
+                                  ([2.2, 0, 4.2, 2], 0.7)))
+    assert len(s) == 2
+    np.testing.assert_allclose(b[1], [2.2, 0, 4.2, 2])
+
+
+def test_nms_empty_and_zero_area():
+    b, k, s = weighted_nms(np.zeros((0, 4)), np.zeros((0, 7, 2)), np.zeros(0))
+    assert b.shape == (0, 4) and k.shape == (0, 7, 2) and s.shape == (0,)
+    # A zero-area best box is kept as is and stops the loop (as MediaPipe).
+    b, _, s = weighted_nms(*palms(([1, 1, 1, 1], 0.9), ([0, 0, 2, 2], 0.5)))
+    np.testing.assert_allclose(b, [[1, 1, 1, 1]])
+
+
+@pytest.mark.parametrize("shift, n_out", [(1.05, 1), (1.1, 2)])  # IoU 0.311 / 0.290
+def test_nms_threshold_is_iou_above_0_3(shift, n_out):
+    _, _, s = weighted_nms(*palms(([0, 0, 2, 2], 0.9), ([shift, 0, shift + 2, 2], 0.8)))
+    assert len(s) == n_out

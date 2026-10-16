@@ -1,8 +1,11 @@
 """Tests for hands_onnx: MediaPipe's hand pipeline around the ONNX models."""
 
-import numpy as np
+import warnings
 
-from hands_onnx import RotatedRect, crop, letterbox, ssd_anchors
+import numpy as np
+import pytest
+
+from hands_onnx import RotatedRect, crop, decode_palms, letterbox, ssd_anchors, to_image
 
 
 def test_anchor_count_matches_the_model():
@@ -51,3 +54,57 @@ def test_crop_resamples_bilinearly():
     img[:, 1] = 255  # black | white
     row = crop(img, RotatedRect(1, 1, 2, 2), 8)[4, :, 0]
     assert ((row > 0) & (row < 1)).any()  # blended across the edge, not nearest
+
+
+def raw_detector(n=2016):
+    """Detector outputs that decode to nothing: all logits very negative."""
+    return np.zeros((n, 18), np.float32), np.full((n, 1), -50, np.float32)
+
+
+def test_decode_box_and_keypoints_relative_to_the_anchor():
+    anchors = ssd_anchors()
+    boxes, scores = raw_detector()
+    i = 1200
+    boxes[i, :4] = [19.2, -9.6, 38.4, 19.2]  # offset (0.1, -0.05), size 0.2 x 0.1 of 192
+    boxes[i, 4:6] = [-19.2, 9.6]             # keypoint 0
+    scores[i] = 0                            # sigmoid 0.5: kept at min_score 0.5
+    b, k, s = decode_palms(boxes, scores, anchors, 0.5)
+    cx, cy = anchors[i]
+    np.testing.assert_allclose(b, [[cx, cy - 0.1, cx + 0.2, cy]], atol=1e-6)
+    np.testing.assert_allclose(k[0, 0], [cx - 0.1, cy + 0.05], atol=1e-6)
+    np.testing.assert_allclose(k[0, 1:], np.tile(anchors[i], (6, 1)), atol=1e-6)
+    np.testing.assert_allclose(s, [0.5])
+
+
+def test_decode_drops_low_scores_and_negative_sizes():
+    boxes, scores = raw_detector()
+    scores[[3, 4, 5], 0] = [2.0, -0.01, 2.0]  # 0.88 kept, 0.4975 dropped
+    boxes[5, 2] = -1                         # negative width dropped
+    _, _, s = decode_palms(boxes, scores, ssd_anchors(), 0.5)
+    np.testing.assert_allclose(s, [1 / (1 + np.exp(-2.0))])
+
+
+def test_decode_clips_logits_so_exp_does_not_overflow():
+    boxes, scores = raw_detector()
+    scores[0], scores[1] = -1e4, 1e4
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")  # overflow in exp would raise
+        _, _, s = decode_palms(boxes, scores, ssd_anchors(), 0.5)
+    np.testing.assert_allclose(s, [1.0])
+
+
+def test_to_image_maps_letterbox_corners():
+    rect = letterbox(640, 480)
+    np.testing.assert_allclose(to_image(np.array([[0.5, 0.5], [0, 0], [1, 1]]), rect),
+                               [[320, 240], [0, -80], [640, 560]])
+
+
+@pytest.mark.parametrize("rotation", [0.0, np.pi / 2, 0.7, -2.0])
+def test_to_image_inverts_crop(rotation):
+    img = np.zeros((120, 160, 3), np.uint8)
+    img[50, 100] = 255  # a single bright pixel
+    rect = RotatedRect(90, 60, 80, 80, rotation)
+    out = crop(img, rect, 160)[..., 0]
+    v, u = np.unravel_index(out.argmax(), out.shape)
+    x, y = to_image(np.array([(u + 0.5) / 160, (v + 0.5) / 160]), rect)
+    assert abs(x - 100.5) < 1 and abs(y - 50.5) < 1  # pixel centers

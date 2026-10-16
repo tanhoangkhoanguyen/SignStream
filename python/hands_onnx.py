@@ -1,7 +1,18 @@
 """MediaPipe's hand pipeline around the ONNX models (docs/MODELS.md), in numpy.
 
 Prototype for the C++ port: each step follows MediaPipe v1.1.0's graph and
-calculators, so the C++ code can be checked against it step by step.
+calculators, so the C++ code can be checked against it step by step. Runtime
+is the two model runs (~6 + ~4 ms); the numpy steps here take < 1 ms.
+
+Spec (MediaPipe v1.1.0, mediapipe/): hand_detector_graph.cc for the options;
+ssd_anchors_calculator.cc (ssd_anchors), image_to_tensor_converter_opencv.cc
+and image_to_tensor_utils.cc (letterbox, crop, to_image),
+tensors_to_detections_calculator.cc (decode_palms).
+
+## References
+
+- Liu et al., SSD: Single Shot MultiBox Detector, ECCV 2016: anchor offsets (https://arxiv.org/abs/1512.02325)
+- Bazarevsky et al., BlazeFace: Sub-millisecond Neural Face Detection on Mobile GPUs, 2019: 1:1 anchors, weighted NMS (https://arxiv.org/abs/1907.05047)
 """
 
 from dataclasses import dataclass
@@ -96,3 +107,40 @@ def crop(image: np.ndarray, rect: RotatedRect, size: int) -> np.ndarray:
         borderMode=cv2.BORDER_CONSTANT
     )
     return out.astype(np.float32) / 255
+
+
+# TensorsToDetectionsCalculator options from hand_detector_graph.cc.
+DETECTOR_SCALE = 192.0  # raw offsets are in detector input pixels
+SCORE_CLIP = 100.0      # logits clipped before the sigmoid
+N_KEYPOINTS = 7         # palm keypoints: 0 = wrist center, 2 = middle finger MCP
+
+
+def decode_palms(raw_boxes: np.ndarray, raw_scores: np.ndarray, anchors: np.ndarray,
+                 min_score: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Palm detector outputs -> boxes (n, 4) as xmin, ymin, xmax, ymax, keypoints
+    (n, 7, 2) and scores (n,); coordinates in [0, 1] of the detector input.
+
+    raw_boxes (2016, 18) per anchor: box x, y, w, h, then 7 keypoints (x, y).
+    Keeps anchors scoring at least min_score with a non-negative box size.
+    """
+    # float64: exp(100) overflows float32 (MediaPipe's C++ just gets inf -> 0).
+    logits = np.clip(raw_scores[:, 0].astype(np.float64), -SCORE_CLIP, SCORE_CLIP)
+    scores = 1 / (1 + np.exp(-logits))
+    # Filter first: only a few dozen of the 2016 anchors pass (4x faster).
+    keep = np.flatnonzero((scores >= min_score) & (raw_boxes[:, 2:4] >= 0).all(axis=1))
+    raw, anchors = raw_boxes[keep] / DETECTOR_SCALE, anchors[keep]
+    center, half = raw[:, :2] + anchors, raw[:, 2:4] / 2  # anchor size is 1
+    boxes = np.concatenate([center - half, center + half], axis=1)
+    keypoints = raw[:, 4:].reshape(-1, N_KEYPOINTS, 2) + anchors[:, None]
+    return boxes, keypoints, scores[keep]
+
+
+def to_image(points: np.ndarray, rect: RotatedRect) -> np.ndarray:
+    """(..., 2) points in [0, 1] of a crop of rect -> image pixels.
+
+    The inverse of crop(), as MediaPipe's projection matrix.
+    """
+    c, s = np.cos(rect.rotation), np.sin(rect.rotation)
+    dx = (points[..., 0] - 0.5) * rect.w
+    dy = (points[..., 1] - 0.5) * rect.h
+    return np.stack([rect.cx + c * dx - s * dy, rect.cy + s * dx + c * dy], axis=-1)

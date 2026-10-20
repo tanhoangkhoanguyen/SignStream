@@ -2,6 +2,7 @@
 
 #include <filesystem>
 #include <span>
+#include <vector>
 
 #include <opencv2/core/mat.hpp>
 
@@ -11,6 +12,15 @@
 namespace signstream {
 
 inline constexpr int kDetectorSize = 192;  // input side (docs/MODELS.md)
+
+// Anchor center in [0, 1] of the detector input. Anchor size is fixed at 1.
+struct Anchor {
+    float x, y;
+};
+
+// The detector's 2016 SSD anchors, in its output order. Fixed by the model:
+// make them once.
+std::vector<Anchor> ssd_anchors();
 
 // MediaPipe's palm detector on whole frames (python/hands_onnx.py, palm_rois).
 class PalmDetector {

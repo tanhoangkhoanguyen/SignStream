@@ -17,6 +17,30 @@ namespace {
 
 namespace fs = std::filesystem;
 
+void expect_anchor(const Anchor& a, float x, float y) {
+    EXPECT_FLOAT_EQ(a.x, x);
+    EXPECT_FLOAT_EQ(a.y, y);
+}
+
+TEST(SsdAnchors, CountMatchesTheModel) { EXPECT_EQ(ssd_anchors().size(), 2016u); }
+
+TEST(SsdAnchors, Layout) {
+    const std::vector<Anchor> a = ssd_anchors();
+    // Stride 8: 24x24 cells, 2 anchors each; cells row by row, x fastest.
+    for (int i : {0, 1}) {
+        expect_anchor(a[i], 0.5f / 24, 0.5f / 24);
+        expect_anchor(a[2 + i], 1.5f / 24, 0.5f / 24);
+    }
+    expect_anchor(a[2 * 24], 0.5f / 24, 1.5f / 24);  // second row
+    expect_anchor(a[1151], 23.5f / 24, 23.5f / 24);
+    // Three stride-16 layers merged: 12x12 cells, 6 anchors each.
+    for (int i = 1152; i < 1158; ++i) {
+        expect_anchor(a[i], 0.5f / 12, 0.5f / 12);
+    }
+    expect_anchor(a[1158], 1.5f / 12, 0.5f / 12);
+    expect_anchor(a.back(), 11.5f / 12, 11.5f / 12);
+}
+
 const fs::path kModels = fs::path(SIGNSTREAM_SOURCE_DIR) / "models";
 
 class PalmDetectorTest : public ::testing::Test {

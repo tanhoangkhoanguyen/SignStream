@@ -6,9 +6,11 @@ import cv2
 import numpy as np
 import pytest
 
-from hands_onnx import (PALM_TARGET_ANGLE, HandPipeline, RotatedRect, crop, decode_palms,
-                        hand_landmarks, iou, letterbox, normalize_radians, palm_roi, rotation,
-                        ssd_anchors, to_image, transform_rect, weighted_nms)
+import hands_onnx
+from hands_onnx import (PALM_TARGET_ANGLE, HandPipeline, RotatedRect, baseline, crop,
+                        decode_palms, deduplicate, hand_landmarks, iou, letterbox,
+                        normalize_radians, palm_roi, rotation, same_hand, ssd_anchors, to_image,
+                        transform_rect, weighted_nms)
 
 
 def test_anchor_count_matches_the_model():
@@ -297,3 +299,58 @@ def test_pipeline_drops_hands_at_or_below_min_presence():
     pipe = HandPipeline(detector, FakePresenceModel([0.5, 0.51]))
     hands = pipe(np.zeros((480, 640, 3), np.uint8))
     assert [h[1] for h in hands] == pytest.approx([0.51])  # presence must be > 0.5
+
+
+def hand_points(x0=100.0, y0=100.0):
+    """(21, 3) landmarks on a 5-wide grid, 20 px apart; baseline 72.1 px (0, 5, 17)."""
+    i = np.arange(21)
+    return np.stack([x0 + (i % 5) * 20, y0 + (i // 5) * 20, np.zeros(21)], axis=1)
+
+
+def test_baseline_is_the_longest_palm_side():
+    p = hand_points()
+    p[0, :2], p[5, :2], p[17, :2] = (0, 0), (30, 0), (0, 40)  # sides 30, 50, 40
+    assert baseline(p) == pytest.approx(50)
+
+
+MOVABLE = [i for i in range(21) if i not in (0, 5, 17)]  # leaves the baseline as is
+
+
+def moved(points, n, by=50.0):
+    """Copy with n landmarks (not the baseline ones) moved down by `by` pixels."""
+    out = points.copy()
+    out[MOVABLE[:n], 1] += by
+    return out
+
+
+def test_same_hand_needs_10_close_landmarks():
+    a = hand_points()  # baseline 72.1: landmarks match within 14.4 px
+    assert same_hand(a, moved(a, 11))      # 10 still match
+    assert not same_hand(a, moved(a, 12))  # 9 match
+
+
+def test_same_hand_needs_overlapping_bounds():
+    a = hand_points()
+    assert same_hand(a, a)
+    assert not same_hand(a, moved(a, 11, by=2000))  # 10 match, bounds IoU < 0.2
+
+
+def test_deduplicate_keeps_the_first_of_each_hand():
+    left, right = hand_points(100), hand_points(400)
+    hands = [(left, 0.9), (right, 0.8), (left + 1, 0.7)]
+    assert [h[1] for h in deduplicate(hands)] == [0.9, 0.8]
+
+
+def test_same_hand_uses_the_larger_baseline():
+    a = hand_points()
+    b = moved(a, 12, by=30)       # 30 px: too far for a's 14.4 px threshold
+    b[17, :2] = (100, 350)        # but b's baseline is 250: threshold 50
+    assert baseline(b) == pytest.approx(250)
+    assert same_hand(a, b)
+
+
+def test_pipeline_deduplicates_hands(monkeypatch):
+    monkeypatch.setattr(hands_onnx, "deduplicate", lambda hands: hands[:1])
+    detector = FakeDetector((100, 3.0, 0), (1900, 2.0, 0))
+    hands = HandPipeline(detector, FakePresenceModel([0.9, 0.8]))(np.zeros((480, 640, 3), np.uint8))
+    assert [h[1] for h in hands] == pytest.approx([0.9])

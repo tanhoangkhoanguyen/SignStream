@@ -11,7 +11,8 @@ tensors_to_detections_calculator.cc (decode_palms),
 non_max_suppression_calculator.cc (weighted_nms), detections_to_rects_calculator.cc
 and rect_transformation_calculator.cc (rotation, transform_rect, palm_roi),
 hand_landmarks_detector_graph.cc, tensors_to_landmarks_calculator.cc and
-landmark_projection_calculator.cc (hand_landmarks).
+landmark_projection_calculator.cc (hand_landmarks), hand_landmarker_graph.cc and
+hand_landmarks_deduplication_calculator.cc (HandPipeline, deduplicate).
 
 ## References
 
@@ -253,6 +254,43 @@ def hand_landmarks(session, image: np.ndarray, roi: RotatedRect
     return points, float(presence.item()), float(right.item())
 
 
+# HandLandmarksDeduplicationCalculator (hand_landmarker_graph.cc).
+DEDUP_DISTANCE_RATIO = 0.2  # landmarks match if closer than 0.2 x the larger baseline
+DEDUP_MIN_MATCHED = 10      # of 21 landmarks
+DEDUP_MIN_IOU = 0.2         # of the landmark bounds
+
+
+def baseline(points: np.ndarray) -> float:
+    """Hand size in pixels: longest side of wrist / index MCP / pinky MCP."""
+    a, b, c = points[[0, 5, 17], :2]
+    return max(np.linalg.norm(a - b), np.linalg.norm(b - c), np.linalg.norm(c - a))
+
+
+def bounds(points: np.ndarray) -> np.ndarray:
+    """xmin, ymin, xmax, ymax of the landmarks."""
+    return np.concatenate([points[:, :2].min(axis=0), points[:, :2].max(axis=0)])
+
+
+def same_hand(a: np.ndarray, b: np.ndarray) -> bool:
+    """Two (21, 3) landmark sets in pixels are one hand: at least DEDUP_MIN_MATCHED
+    landmarks close together and bounds overlapping by IoU > DEDUP_MIN_IOU."""
+    close = (np.linalg.norm(a[:, :2] - b[:, :2], axis=1)
+             < DEDUP_DISTANCE_RATIO * max(baseline(a), baseline(b)))
+    return close.sum() >= DEDUP_MIN_MATCHED and iou(bounds(a), bounds(b)[None])[0] > DEDUP_MIN_IOU
+
+
+def deduplicate(hands: list) -> list:
+    """Drop each hand that is the same hand as an earlier kept one, in order.
+
+    hands: (landmarks (21, 3) pixels, ...) tuples.
+    """
+    kept = []
+    for hand in hands:
+        if not any(same_hand(hand[0], other[0]) for other in kept):
+            kept.append(hand)
+    return kept
+
+
 class HandPipeline:
     """MediaPipe's HandLandmarker in IMAGE mode: palm detector on every image.
 
@@ -289,4 +327,4 @@ class HandPipeline:
     def __call__(self, image: np.ndarray) -> list[tuple[np.ndarray, float, float]]:
         """RGB uint8 image -> per hand (landmarks (21, 3) pixels, presence, P(right))."""
         hands = (hand_landmarks(self.landmarker, image, roi) for roi in self.palm_rois(image))
-        return [hand for hand in hands if hand[1] > self.min_presence]
+        return deduplicate([hand for hand in hands if hand[1] > self.min_presence])

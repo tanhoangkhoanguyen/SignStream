@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <span>
 #include <vector>
@@ -21,6 +22,24 @@ struct Anchor {
 // The detector's 2016 SSD anchors, in its output order. Fixed by the model:
 // make them once.
 std::vector<Anchor> ssd_anchors();
+
+inline constexpr int kPalmKeypoints = 7;  // 0 = wrist center, 2 = middle finger MCP
+
+// A detected palm in frame pixels.
+struct Palm {
+    std::array<float, 4> box;                         // xmin, ymin, xmax, ymax
+    std::array<float, 2 * kPalmKeypoints> keypoints;  // x, y per keypoint
+    float score;
+};
+
+// Detector outputs -> palms scoring at least min_score with a non-negative box
+// size, in anchor order (python/hands_onnx.py: decode_palms, then to_image).
+// rect is the letterbox PalmDetector::run returns: it maps the detector input
+// back to frame pixels. Replaces out's contents. Throws std::invalid_argument
+// unless the outputs hold one row per anchor.
+void decode_palms(std::span<const float> raw_boxes, std::span<const float> raw_scores,
+                  std::span<const Anchor> anchors, const RotatedRect& rect, float min_score,
+                  std::vector<Palm>& out);
 
 // MediaPipe's palm detector on whole frames (python/hands_onnx.py, palm_rois).
 class PalmDetector {

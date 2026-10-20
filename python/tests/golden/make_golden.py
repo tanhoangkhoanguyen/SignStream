@@ -1,8 +1,9 @@
-"""Write golden inputs/outputs of normalize() and crop(); the C++ ports must match them.
+"""Write golden inputs/outputs of normalize(), crop() and decode_palms(); the C++
+ports must match them. Needs python/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
 
-Re-run only when normalize or crop changes; commit the .npy files.
+Re-run only when one of them changes; commit the .npy files.
 """
 
 import sys
@@ -10,11 +11,14 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+import onnxruntime as ort
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
 from features import normalize  # noqa: E402
-from hands_onnx import RotatedRect, crop, letterbox  # noqa: E402
+from get_models import MODELS_DIR, TEST_IMAGES  # noqa: E402
+from hands_onnx import (DETECTOR_SIZE, RotatedRect, crop, decode_palms,  # noqa: E402
+                        letterbox, ssd_anchors, to_image)
 
 CROP_SIZE = 32
 # Detector letterbox; a rotated ROI partly outside the image (landmark model).
@@ -55,6 +59,37 @@ def golden_input() -> np.ndarray:
     return out
 
 
+MIN_DETECTION = 0.5  # extract.DETECTION
+
+
+def transforms(image: np.ndarray) -> list[np.ndarray]:
+    """10 frames both languages make exactly: flips, quarter turns, halves."""
+    h, w = image.shape[:2]
+    turns = (cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180, cv2.ROTATE_90_COUNTERCLOCKWISE)
+    return [image, cv2.flip(image, 1), cv2.flip(image, 0), *(cv2.rotate(image, t) for t in turns),
+            image[:, :w // 2], image[:, w // 2:], image[:h // 2], image[h // 2:]]
+
+
+def palm_golden() -> tuple[np.ndarray, np.ndarray]:
+    """Decoded palms in frame pixels on the transforms of each test photo:
+    (n, 19) rows of box, 7 keypoints (x, y), score; and the count per frame."""
+    session = ort.InferenceSession(str(MODELS_DIR / "hand_detector.onnx"),
+                                   providers=["CPUExecutionProvider"])
+    anchors = ssd_anchors()
+    palms, counts = [], []
+    for name in sorted(TEST_IMAGES):
+        for frame in transforms(cv2.imread(str(MODELS_DIR / name))):
+            rect = letterbox(frame.shape[1], frame.shape[0])
+            x = crop(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), rect, DETECTOR_SIZE)[None]
+            raw_boxes, raw_scores = session.run(None, {"input_1": x})
+            boxes, keypoints, scores = decode_palms(raw_boxes[0], raw_scores[0], anchors,
+                                                    MIN_DETECTION)
+            palms.append(np.column_stack([to_image(boxes.reshape(-1, 2, 2), rect).reshape(-1, 4),
+                                          to_image(keypoints, rect).reshape(-1, 14), scores]))
+            counts.append(len(scores))
+    return np.concatenate(palms).astype(np.float32), np.float32(counts)
+
+
 if __name__ == "__main__":
     x = golden_input()
     np.save(HERE / "normalize_in.npy", x)
@@ -62,4 +97,8 @@ if __name__ == "__main__":
     image = np.random.default_rng(0).integers(0, 256, (48, 64, 3), np.uint8)  # RGB
     np.save(HERE / "crop_in.npy", image.astype(np.float32))
     np.save(HERE / "crop_out.npy", np.stack([crop(image, r, CROP_SIZE, b) for r, b in CROP_CASES]))
-    print(f"wrote {len(x)} frames and {len(CROP_CASES)} crops to {HERE}")
+    palms, counts = palm_golden()
+    np.save(HERE / "palms_out.npy", palms)
+    np.save(HERE / "palms_count.npy", counts)
+    print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops and {len(palms)} palms"
+          f" in {len(counts)} frames to {HERE}")

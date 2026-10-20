@@ -3,14 +3,20 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <filesystem>
+#include <fstream>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
+
+#include "core/npy.h"
 
 namespace signstream {
 namespace {
@@ -39,6 +45,75 @@ TEST(SsdAnchors, Layout) {
     }
     expect_anchor(a[1158], 1.5f / 12, 0.5f / 12);
     expect_anchor(a.back(), 11.5f / 12, 11.5f / 12);
+}
+
+constexpr std::size_t kRow = 4 + 2 * kPalmKeypoints;
+
+// One detector row: box x, y, w, h in detector pixels, keypoint k at k * (kx, ky).
+void add_row(std::vector<float>& boxes, float x, float y, float w, float h, float kx = 0, float ky = 0) {
+    boxes.insert(boxes.end(), {x, y, w, h});
+    for (int k = 0; k < kPalmKeypoints; ++k) {
+        boxes.insert(boxes.end(), {k * kx, k * ky});
+    }
+}
+
+TEST(DecodePalms, MapsBoxAndKeypointsToFramePixels) {
+    std::vector<float> boxes;
+    add_row(boxes, 19.2f, -9.6f, 96, 48, 19.2f, -9.6f);  // 0.1, -0.05, 0.5, 0.25 of 192
+    const std::vector<Anchor> anchors = {{0.25f, 0.75f}};
+    std::vector<Palm> out;
+    // 640x480 letterboxed: x = 640 * v, y = 640 * v - 80.
+    decode_palms(boxes, std::vector<float>{0}, anchors, letterbox(640, 480), 0.5f, out);
+    ASSERT_EQ(out.size(), 1u);  // sigmoid(0) = 0.5 >= min_score
+    const std::array<float, 4> box = {64, 288, 384, 448};  // center (0.35, 0.7) +- (0.25, 0.125)
+    for (int j = 0; j < 4; ++j) {
+        EXPECT_NEAR(out[0].box[j], box[j], 1e-3) << j;
+    }
+    for (int k = 0; k < kPalmKeypoints; ++k) {
+        EXPECT_NEAR(out[0].keypoints[2 * k], 160 + 64 * k, 1e-3) << k;
+        EXPECT_NEAR(out[0].keypoints[2 * k + 1], 400 - 32 * k, 1e-3) << k;
+    }
+    EXPECT_FLOAT_EQ(out[0].score, 0.5f);
+}
+
+TEST(DecodePalms, KeepsScoresAtLeastMinScoreAndNonNegativeSizesInOrder) {
+    std::vector<float> boxes;
+    add_row(boxes, 0, 0, 0, 10);   // zero width: kept
+    add_row(boxes, 0, 0, 10, 10);  // score below
+    add_row(boxes, 0, 0, -1, 10);  // negative width
+    add_row(boxes, 0, 0, 10, -1);  // negative height
+    add_row(boxes, 0, 0, 10, 0);   // zero height: kept
+    const std::vector<float> logits = {std::log(3.0f), -0.1f, 2, 2, 1};
+    const std::vector<Anchor> anchors(5, {0.5f, 0.5f});
+    std::vector<Palm> out(3);  // replaced, not appended to
+    decode_palms(boxes, logits, anchors, letterbox(640, 480), 0.5f, out);
+    ASSERT_EQ(out.size(), 2u);
+    EXPECT_FLOAT_EQ(out[0].score, 0.75f);
+    EXPECT_FLOAT_EQ(out[1].score, 1 / (1 + std::exp(-1.0f)));
+}
+
+// MediaPipe clips logits to +-100: sigmoid(-1000) is sigmoid(-100) > 0, not 0.
+TEST(DecodePalms, ClipsLogits) {
+    std::vector<float> boxes;
+    add_row(boxes, 0, 0, 10, 10);
+    add_row(boxes, 0, 0, 10, 10);
+    const std::vector<Anchor> anchors(2, {0.5f, 0.5f});
+    std::vector<Palm> out;
+    decode_palms(boxes, std::vector<float>{1000, -1000}, anchors, letterbox(640, 480), 0, out);
+    ASSERT_EQ(out.size(), 2u);
+    EXPECT_EQ(out[0].score, 1);
+    EXPECT_GT(out[1].score, 0);
+}
+
+TEST(DecodePalms, RejectsOutputsNotMatchingTheAnchors) {
+    const std::vector<Anchor> anchors(2, {0.5f, 0.5f});
+    const std::vector<float> boxes(2 * kRow), scores(2);
+    std::vector<Palm> out;
+    const RotatedRect rect = letterbox(640, 480);
+    EXPECT_THROW(decode_palms(boxes, std::span(scores).first(1), anchors, rect, 0.5f, out),
+                 std::invalid_argument);
+    EXPECT_THROW(decode_palms(std::span(boxes).first(kRow), scores, anchors, rect, 0.5f, out),
+                 std::invalid_argument);
 }
 
 const fs::path kModels = fs::path(SIGNSTREAM_SOURCE_DIR) / "models";
@@ -79,6 +154,62 @@ TEST_F(PalmDetectorTest, ScoresAPalmOnlyWhereThereIsOne) {
     }
     EXPECT_GT(max_logit(photo), 0);  // sigmoid > 0.5, the detection threshold
     EXPECT_LT(max_logit(cv::Mat::zeros(480, 640, CV_8UC3)), 0);
+}
+
+// The frames python/tests/golden/make_golden.py makes: flips, quarter turns, halves.
+std::vector<cv::Mat> transforms(const cv::Mat& image) {
+    const int w = image.cols, h = image.rows;
+    std::vector<cv::Mat> out(6);
+    out[0] = image;
+    cv::flip(image, out[1], 1);
+    cv::flip(image, out[2], 0);
+    cv::rotate(image, out[3], cv::ROTATE_90_CLOCKWISE);
+    cv::rotate(image, out[4], cv::ROTATE_180);
+    cv::rotate(image, out[5], cv::ROTATE_90_COUNTERCLOCKWISE);
+    for (const cv::Rect half : {cv::Rect(0, 0, w / 2, h), cv::Rect(w / 2, 0, w - w / 2, h),
+                                cv::Rect(0, 0, w, h / 2), cv::Rect(0, h / 2, w, h - h / 2)}) {
+        out.push_back(image(half));
+    }
+    return out;
+}
+
+NpyArray golden(const std::string& name) {
+    std::ifstream in(std::string(SIGNSTREAM_SOURCE_DIR "/python/tests/golden/") + name,
+                     std::ios::binary);
+    return read_npy(in);
+}
+
+// python/tests/golden: hands_onnx.decode_palms + to_image on 20 frames. #56
+// asks for 1 px; exact today (same model input, same float math).
+TEST_F(PalmDetectorTest, DecodeMatchesPythonGolden) {
+    const NpyArray expected = golden("palms_out.npy"), counts = golden("palms_count.npy");
+    const std::vector<Anchor> anchors = ssd_anchors();
+    std::vector<Palm> palms;
+    std::size_t frame = 0, row = 0;
+    for (const char* name : {"left_hands.jpg", "right_hands.jpg"}) {  // sorted, as Python
+        const cv::Mat photo = cv::imread((kModels / name).string());
+        if (photo.empty()) {
+            GTEST_SKIP() << "run python/get_models.py";
+        }
+        for (const cv::Mat& image : transforms(photo)) {
+            decode_palms(detector_->raw_boxes(), detector_->raw_scores(), anchors,
+                         detector_->run(image), 0.5f, palms);
+            ASSERT_EQ(palms.size(), counts.data.at(frame)) << "frame " << frame;
+            for (const Palm& palm : palms) {
+                const float* e = &expected.data.at(row++ * (kRow + 1));
+                for (std::size_t j = 0; j < 4; ++j) {
+                    EXPECT_NEAR(palm.box[j], e[j], 1e-3) << "frame " << frame;
+                }
+                for (std::size_t j = 0; j < palm.keypoints.size(); ++j) {
+                    EXPECT_NEAR(palm.keypoints[j], e[4 + j], 1e-3) << "frame " << frame;
+                }
+                EXPECT_NEAR(palm.score, e[kRow], 1e-6) << "frame " << frame;
+            }
+            ++frame;
+        }
+    }
+    EXPECT_EQ(frame, counts.data.size());
+    EXPECT_EQ(row, expected.shape.at(0));
 }
 
 TEST(PalmDetector, RejectsAnotherModel) {

@@ -88,5 +88,10 @@ TEST_F(DecoderTest, RejectsBadInput) {
     EXPECT_THROW(Decoder(path_, 0), std::invalid_argument);
 }
 
+TEST(CameraDecoderTest, RejectsBadInput) {
+    EXPECT_THROW(Decoder(0, 0), std::invalid_argument);  // before opening the camera
+    EXPECT_THROW(Decoder(99), std::runtime_error);
+}
+
 }  // namespace
 }  // namespace signstream

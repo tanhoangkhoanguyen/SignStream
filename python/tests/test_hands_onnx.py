@@ -6,9 +6,9 @@ import cv2
 import numpy as np
 import pytest
 
-from hands_onnx import (PALM_TARGET_ANGLE, RotatedRect, crop, decode_palms, hand_landmarks, iou,
-                        letterbox, normalize_radians, palm_roi, rotation, ssd_anchors, to_image,
-                        transform_rect, weighted_nms)
+from hands_onnx import (PALM_TARGET_ANGLE, HandPipeline, RotatedRect, crop, decode_palms,
+                        hand_landmarks, iou, letterbox, normalize_radians, palm_roi, rotation,
+                        ssd_anchors, to_image, transform_rect, weighted_nms)
 
 
 def test_anchor_count_matches_the_model():
@@ -237,3 +237,63 @@ def test_hand_landmarks_crop_replicates_the_image_edge():
     img = np.full((480, 640, 3), 200, np.uint8)
     hand_landmarks(model, img, RotatedRect(10, 10, 100, 100, 0.3))  # ROI past the corner
     np.testing.assert_allclose(model.inputs[0], 200 / 255, atol=1e-6)
+
+
+class FakeDetector:
+    """Palm detector outputs with one palm per (anchor, logit, raw keypoint 2 offset)."""
+
+    def __init__(self, *palms):
+        self.boxes = np.zeros((1, 2016, 18), np.float32)
+        self.scores = np.full((1, 2016, 1), -50, np.float32)
+        for i, logit, kp2 in palms:
+            self.boxes[0, i, 2:4] = 38.4                 # 0.2 x 0.2 of the input
+            self.boxes[0, i, 8:10] = kp2                 # keypoint 2 (middle finger MCP)
+            self.scores[0, i] = logit
+
+    def run(self, _, feed):
+        self.input = feed["input_1"]
+        return [self.boxes, self.scores]
+
+
+def test_pipeline_palm_roi_in_image_pixels():
+    anchors = ssd_anchors()
+    detector = FakeDetector((1500, 3.0, (19.2, 0)))
+    img = image(640, 480)
+    (roi,) = HandPipeline(detector, None, target_angle=np.pi / 2).palm_rois(img)
+    np.testing.assert_array_equal(detector.input[0], crop(img, letterbox(640, 480), 192))
+    # Letterbox 640x480 -> 640x640 square from y = -80; the palm points right.
+    cx, cy = anchors[1500] * 640 - [0, 80]
+    box = np.array([cx - 64, cy - 64, cx + 64, cy + 64])
+    keypoints = np.tile([cx, cy], (7, 1))
+    keypoints[2] += (64, 0)
+    expected = palm_roi(box, keypoints, np.pi / 2)
+    assert (roi.cx, roi.cy, roi.w, roi.rotation) == pytest.approx(
+        (expected.cx, expected.cy, expected.w, np.pi / 2))
+
+
+def test_pipeline_keeps_the_best_num_hands_palms():
+    up = (0, -19.2)  # palms pointing up: rotation 0, the ROI only shifts in y
+    detector = FakeDetector((100, 1.0, up), (1200, 3.0, up), (1900, 2.0, up))  # far apart
+    rois = HandPipeline(detector, None, target_angle=np.pi / 2).palm_rois(
+        np.zeros((480, 640, 3), np.uint8))
+    anchors = ssd_anchors()
+    assert len(rois) == 2
+    assert [r.cx for r in rois] == pytest.approx([anchors[1200, 0] * 640, anchors[1900, 0] * 640])
+
+
+class FakePresenceModel(FakeLandmarkModel):
+    def __init__(self, presences):
+        super().__init__(np.zeros(63))
+        self.presences = iter(presences)
+
+    def run(self, _, feed):
+        out = super().run(_, feed)
+        out[1] = np.float32([[next(self.presences)]])
+        return out
+
+
+def test_pipeline_drops_hands_at_or_below_min_presence():
+    detector = FakeDetector((100, 3.0, 0), (1900, 2.0, 0))
+    pipe = HandPipeline(detector, FakePresenceModel([0.5, 0.51]))
+    hands = pipe(np.zeros((480, 640, 3), np.uint8))
+    assert [h[1] for h in hands] == pytest.approx([0.51])  # presence must be > 0.5

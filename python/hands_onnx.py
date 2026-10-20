@@ -21,9 +21,13 @@ landmark_projection_calculator.cc (hand_landmarks).
 
 from dataclasses import dataclass
 from itertools import groupby
+from pathlib import Path
 
 import cv2
 import numpy as np
+import onnxruntime as ort
+
+from get_models import MODELS_DIR
 
 DETECTOR_SIZE = 192
 # SsdAnchorsCalculator options from hand_detector_graph.cc. Each layer has
@@ -247,3 +251,42 @@ def hand_landmarks(session, image: np.ndarray, roi: RotatedRect
     points[:, :2] = to_image(raw[:, :2], roi)
     points[:, 2] = raw[:, 2] / LANDMARK_Z_NORM * roi.w  # LandmarkProjection: z like x
     return points, float(presence.item()), float(right.item())
+
+
+class HandPipeline:
+    """MediaPipe's HandLandmarker in IMAGE mode: palm detector on every image.
+
+    detector / landmarker: onnxruntime sessions of the two models (or anything
+    with the same run()); see from_models(). Thresholds as docs/FORMAT.md.
+    """
+
+    def __init__(self, detector, landmarker, num_hands: int = 2, min_detection: float = 0.5,
+                 min_presence: float = 0.5, target_angle: float = PALM_TARGET_ANGLE):
+        self.detector, self.landmarker = detector, landmarker
+        self.num_hands, self.min_detection, self.min_presence = num_hands, min_detection, min_presence
+        self.target_angle = target_angle
+        self.anchors = ssd_anchors()  # once, not per image
+
+    @classmethod
+    def from_models(cls, models_dir: Path = MODELS_DIR, **kwargs) -> "HandPipeline":
+        def session(name):
+            return ort.InferenceSession(str(models_dir / f"{name}.onnx"),
+                                        providers=["CPUExecutionProvider"])
+        return cls(session("hand_detector"), session("hand_landmarks_detector"), **kwargs)
+
+    def palm_rois(self, image: np.ndarray) -> list[RotatedRect]:
+        """Hand ROIs from the palm detector, best first, at most num_hands."""
+        h, w = image.shape[:2]
+        rect = letterbox(w, h)
+        raw_boxes, raw_scores = self.detector.run(
+            None, {"input_1": crop(image, rect, DETECTOR_SIZE)[None]})
+        boxes, keypoints, _ = weighted_nms(
+            *decode_palms(raw_boxes[0], raw_scores[0], self.anchors, self.min_detection))
+        boxes = to_image(boxes[:self.num_hands].reshape(-1, 2, 2), rect).reshape(-1, 4)
+        keypoints = to_image(keypoints[:self.num_hands], rect)
+        return [palm_roi(b, k, self.target_angle) for b, k in zip(boxes, keypoints)]
+
+    def __call__(self, image: np.ndarray) -> list[tuple[np.ndarray, float, float]]:
+        """RGB uint8 image -> per hand (landmarks (21, 3) pixels, presence, P(right))."""
+        hands = (hand_landmarks(self.landmarker, image, roi) for roi in self.palm_rois(image))
+        return [hand for hand in hands if hand[1] > self.min_presence]

@@ -197,7 +197,8 @@ def weighted_nms(boxes: np.ndarray, keypoints: np.ndarray, scores: np.ndarray
 # DetectionsToRects + RectTransformation options from hand_detector_graph.cc.
 # The target angle is set with set_rotation_vector_target_angle(90), a field in
 # radians: 90 rad, i.e. ~116.6 deg after normalizing, not 90 deg (likely meant
-# degrees). Kept as MediaPipe runs it; checked against MediaPipe in #53.
+# degrees). Kept as MediaPipe runs it: vs MediaPipe, 0.1 px mean error with
+# 90 rad, 3.3 px with pi/2 (tests/test_hands_parity.py).
 PALM_TARGET_ANGLE = 90.0
 PALM_SCALE = 2.6
 PALM_SHIFT_Y = -0.5

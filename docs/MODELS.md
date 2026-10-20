@@ -31,7 +31,7 @@ Both models take one image: `input_1`, float32, NHWC, batch 1, **RGB in [0, 1]**
 | `Identity_1` | `[1, 2016, 1]` | Per anchor: score logit (ranges -19.5 to 2.9 on the check inputs) |
 
 Anchor generation and decoding (box layout, scale, sigmoid) are not in the
-model; they are worked out and verified in the Python prototype (#53).
+model; `python/hands_onnx.py` ports them with the rest of the pipeline.
 
 ## Landmark model outputs
 
@@ -71,5 +71,17 @@ differs by more than:
 Measured: at most 2.3e-4 px on pixel outputs and 3.9e-5 on logits. There is no
 standard tolerance for converted models, so these are set from our own error
 budgets; behaviour end to end is checked against MediaPipe in #53 and #24.
+
+## Pipeline check
+
+`python/hands_onnx.py` ports MediaPipe's IMAGE-mode hand pipeline (v1.1.0
+graphs, listed in its docstring) around the two ONNX models.
+`python/tests/test_hands_parity.py` runs it and MediaPipe on the two test
+photos letterboxed to 640x480: same hands, mean landmark error < 2 px per hand
+(measured 0.1 px).
+
+One MediaPipe quirk is kept: the palm ROI's target angle is set to `90` in a
+field read as radians, so hands are turned to ~116.6° instead of 90°. Using
+90° (π/2) gives 3.3 px mean error against MediaPipe.
 
 Batch is fixed at 1; batching across videos (#28) needs a dynamic batch axis.

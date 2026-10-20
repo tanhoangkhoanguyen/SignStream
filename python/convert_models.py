@@ -21,17 +21,10 @@ import onnxruntime as ort
 import tensorflow as tf
 import tf2onnx
 
-from get_models import HAND_LANDMARKER, MODELS_DIR, fetch
+from get_models import HAND_LANDMARKER, IMAGE_URL, MODELS_DIR, TEST_IMAGES, fetch
 
 OPSET = 17
 N_RANDOM = 20
-# MediaPipe's own test photos of real hands, so the check also covers the
-# activations real input produces (larger errors than noise).
-IMAGES = {
-    "right_hands.jpg": "4b5134daa4cb60465535239535f9f74c2842aba3aa5fd30bf04ef5678f93d87f",
-    "left_hands.jpg": "240c082e80128ff1ca8a83ce645e2ba4d8bc30f0967b7991cf5fa375bab489e1",
-}
-IMAGE_URL = "https://storage.googleapis.com/mediapipe-assets/"
 # Max abs difference per output, in that output's units. Pixel outputs get 1%
 # of the strictest downstream budget (landmarks within 1 px, #19); scores are
 # compared to thresholds such as 0.5.
@@ -84,9 +77,10 @@ def main() -> int:
         print(f"error: {HAND_LANDMARKER} not found, run get_models.py first", file=sys.stderr)
         return 1
     with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(HAND_LANDMARKER) as task:
-        images = [Path(tmp) / name for name in IMAGES]
+        # Real hands too: they produce larger errors than noise.
+        images = [MODELS_DIR / name for name in TEST_IMAGES]
         for path in images:
-            fetch(IMAGE_URL + path.name, path, IMAGES[path.name])
+            fetch(IMAGE_URL + path.name, path, TEST_IMAGES[path.name])
         for name, tolerance in TOLERANCE.items():
             tflite = Path(task.extract(f"{name}.tflite", tmp))
             onnx_path = MODELS_DIR / f"{name}.onnx"

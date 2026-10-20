@@ -22,4 +22,8 @@ RotatedRect letterbox(int width, int height);
 // Throws std::invalid_argument unless bgr is CV_8UC3 and out holds size * size * 3.
 void crop(const cv::Mat& bgr, const RotatedRect& rect, int size, int border, std::span<float> out);
 
+// (u, v) in [0, 1] of a crop of rect -> image pixels: the inverse of crop(), as
+// MediaPipe's projection matrix.
+cv::Point2f to_image(float u, float v, const RotatedRect& rect);
+
 }  // namespace signstream

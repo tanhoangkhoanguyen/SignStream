@@ -27,14 +27,14 @@ enable_testing()
 
 # Shared by the extractor and the realtime app (see docs/FORMAT.md).
 add_library(signstream_core
-  core/crop.cpp core/decoder.cpp core/normalize.cpp core/npy.cpp core/onnx_model.cpp
-  core/palm_detector.cpp core/roi.cpp core/shards.cpp core/slots.cpp)
+  core/crop.cpp core/decoder.cpp core/landmark_detector.cpp core/normalize.cpp core/npy.cpp
+  core/onnx_model.cpp core/palm_detector.cpp core/roi.cpp core/shards.cpp core/slots.cpp)
 target_include_directories(signstream_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(signstream_core PUBLIC ${OpenCV_LIBS} onnxruntime::onnxruntime)
 
 add_executable(core_tests
-  core/tests/crop_test.cpp core/tests/decoder_test.cpp core/tests/normalize_test.cpp
-  core/tests/npy_test.cpp core/tests/onnx_model_test.cpp
+  core/tests/crop_test.cpp core/tests/decoder_test.cpp core/tests/landmark_detector_test.cpp
+  core/tests/normalize_test.cpp core/tests/npy_test.cpp core/tests/onnx_model_test.cpp
   core/tests/palm_detector_test.cpp core/tests/roi_test.cpp core/tests/shards_test.cpp
   core/tests/slots_test.cpp)
 target_link_libraries(core_tests PRIVATE signstream_core GTest::gtest_main)

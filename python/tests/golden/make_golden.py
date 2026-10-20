@@ -1,7 +1,6 @@
-"""Write golden inputs/outputs of normalize(), crop(), decode_palms(),
-weighted_nms() and palm_roi(); the C++
-ports must match them.
-Needs python/get_models.py and convert_models.py.
+"""Write golden inputs/outputs of normalize(), crop() and the hand pipeline
+(decode_palms, weighted_nms, palm_roi, hand_landmarks); the C++ ports must match
+them. Needs python/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
 
@@ -14,14 +13,14 @@ from pathlib import Path
 
 import cv2
 import numpy as np
-import onnxruntime as ort
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
 from features import normalize  # noqa: E402
 from get_models import MODELS_DIR, TEST_IMAGES  # noqa: E402
-from hands_onnx import (DETECTOR_SIZE, RotatedRect, crop, decode_palms,  # noqa: E402
-                        letterbox, palm_roi, ssd_anchors, to_image, weighted_nms)
+from hands_onnx import (DETECTOR_SIZE, HandPipeline, RotatedRect, crop,  # noqa: E402
+                        decode_palms, hand_landmarks, letterbox, palm_roi, to_image,
+                        weighted_nms)
 
 CROP_SIZE = 32
 # Detector letterbox; a rotated ROI partly outside the image (landmark model).
@@ -73,34 +72,39 @@ def transforms(image: np.ndarray) -> list[np.ndarray]:
             image[:, :w // 2], image[:, w // 2:], image[:h // 2], image[h // 2:]]
 
 
-def palm_golden() -> dict[str, np.ndarray]:
-    """Palms in frame pixels on the transforms of each test photo, decoded
-    ("palms") and after weighted NMS ("nms"): (n, 19) rows of box, 7 keypoints
-    (x, y), score ("_out"); and the count per frame ("_count")."""
-    session = ort.InferenceSession(str(MODELS_DIR / "hand_detector.onnx"),
-                                   providers=["CPUExecutionProvider"])
-    anchors = ssd_anchors()
+def pipeline_golden() -> dict[str, np.ndarray]:
+    """The hand pipeline's steps on the transforms of each test photo.
+
+    Palms in frame pixels, decoded ("palms") and after weighted NMS ("nms"):
+    (n, 19) rows of box, 7 keypoints (x, y), score ("_out"); the count per frame
+    ("_count"). Per palm after NMS: its ROI ("rois_out": cx, cy, w, h, rotation)
+    and landmarks ("hands_out": 21 x (x, y, z) frame pixels, presence, P(right)).
+    """
+    pipeline = HandPipeline.from_models()
     out = {"palms": ([], []), "nms": ([], [])}
+    rois, hands = [], []
     for name in sorted(TEST_IMAGES):
         for frame in transforms(cv2.imread(str(MODELS_DIR / name))):
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
             rect = letterbox(frame.shape[1], frame.shape[0])
-            x = crop(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), rect, DETECTOR_SIZE)[None]
-            raw_boxes, raw_scores = session.run(None, {"input_1": x})
-            decoded = decode_palms(raw_boxes[0], raw_scores[0], anchors, MIN_DETECTION)
+            raw_boxes, raw_scores = pipeline.detector.run(
+                None, {"input_1": crop(rgb, rect, DETECTOR_SIZE)[None]})
+            decoded = decode_palms(raw_boxes[0], raw_scores[0], pipeline.anchors, MIN_DETECTION)
             for key, (boxes, keypoints, scores) in (("palms", decoded),
                                                     ("nms", weighted_nms(*decoded))):
                 rows, counts = out[key]
                 rows.append(np.column_stack([to_image(boxes.reshape(-1, 2, 2), rect).reshape(-1, 4),
                                              to_image(keypoints, rect).reshape(-1, 14), scores]))
                 counts.append(len(scores))
-    return {name: array for key, (rows, counts) in out.items()
-            for name, array in ((f"{key}_out", np.concatenate(rows).astype(np.float32)),
-                                (f"{key}_count", np.float32(counts)))}
-
-
-def roi_golden(nms: np.ndarray) -> np.ndarray:
-    """Hand ROI of each palm row after NMS: (n, 5) cx, cy, w, h, rotation."""
-    return np.float32([astuple(palm_roi(row[:4], row[4:18].reshape(-1, 2))) for row in nms])
+            for row in out["nms"][0][-1].astype(np.float32):  # as saved
+                roi = palm_roi(row[:4], row[4:18].reshape(-1, 2))
+                points, presence, right = hand_landmarks(pipeline.landmarker, rgb, roi)
+                rois.append(astuple(roi))
+                hands.append([*points.ravel(), presence, right])
+    arrays = {name: array for key, (rows, counts) in out.items()
+              for name, array in ((f"{key}_out", np.concatenate(rows).astype(np.float32)),
+                                  (f"{key}_count", np.float32(counts)))}
+    return arrays | {"rois_out": np.float32(rois), "hands_out": np.float32(hands)}
 
 
 if __name__ == "__main__":
@@ -110,9 +114,8 @@ if __name__ == "__main__":
     image = np.random.default_rng(0).integers(0, 256, (48, 64, 3), np.uint8)  # RGB
     np.save(HERE / "crop_in.npy", image.astype(np.float32))
     np.save(HERE / "crop_out.npy", np.stack([crop(image, r, CROP_SIZE, b) for r, b in CROP_CASES]))
-    palms = palm_golden()
-    palms["rois_out"] = roi_golden(palms["nms_out"])
-    for name, array in palms.items():
+    steps = pipeline_golden()
+    for name, array in steps.items():
         np.save(HERE / f"{name}.npy", array)
-    print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops, {len(palms['palms_out'])} palms"
-          f" and {len(palms['nms_out'])} after NMS in {len(palms['nms_count'])} frames to {HERE}")
+    print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops, {len(steps['palms_out'])} palms"
+          f" and {len(steps['hands_out'])} hands in {len(steps['nms_count'])} frames to {HERE}")

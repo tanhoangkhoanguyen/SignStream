@@ -1,6 +1,7 @@
 #include "core/crop.h"
 
 #include <algorithm>
+#include <cmath>
 #include <numbers>
 #include <stdexcept>
 
@@ -33,6 +34,12 @@ void crop(const cv::Mat& bgr, const RotatedRect& rect, int size, int border, std
         out[i + 1] = p[i + 1] / 255.0f;
         out[i + 2] = p[i] / 255.0f;
     }
+}
+
+cv::Point2f to_image(float u, float v, const RotatedRect& rect) {
+    const float c = std::cos(rect.rotation), s = std::sin(rect.rotation);
+    const float dx = (u - 0.5f) * rect.w, dy = (v - 0.5f) * rect.h;
+    return {rect.cx + c * dx - s * dy, rect.cy + s * dx + c * dy};
 }
 
 }  // namespace signstream

@@ -93,6 +93,21 @@ TEST(Crop, RejectsBadInput) {
                  std::invalid_argument);
 }
 
+// The crop's corners (u, v in {0, 1}) map back to the rect corners crop() warps
+// from, in its order: bottom-left, top-left, top-right, bottom-right.
+TEST(ToImage, InvertsCrop) {
+    const RotatedRect rect = {30, 34, 40, 24, 0.7f};
+    cv::Point2f corners[4];
+    cv::RotatedRect({rect.cx, rect.cy}, {rect.w, rect.h}, rect.rotation * 180 / std::numbers::pi_v<float>)
+        .points(corners);
+    const float uv[4][2] = {{0, 1}, {0, 0}, {1, 0}, {1, 1}};
+    for (int i = 0; i < 4; ++i) {
+        const cv::Point2f p = to_image(uv[i][0], uv[i][1], rect);
+        EXPECT_NEAR(p.x, corners[i].x, 1e-3) << i;
+        EXPECT_NEAR(p.y, corners[i].y, 1e-3) << i;
+    }
+}
+
 // python/tests/golden: hands_onnx.crop of a letterbox and of a rotated ROI
 // partly outside the image (replicate border). Exact with the same OpenCV
 // version on both sides (requirements.txt); #55 asks for < 1e-3.

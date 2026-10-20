@@ -6,7 +6,6 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
-#include <fstream>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -16,8 +15,8 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
 
-#include "core/npy.h"
 #include "core/roi.h"
+#include "core/tests/golden.h"
 
 namespace signstream {
 namespace {
@@ -177,8 +176,6 @@ TEST(WeightedNms, KeepsAtMostMaxPalms) {
     EXPECT_TRUE(palms.empty());
 }
 
-const fs::path kModels = fs::path(SIGNSTREAM_SOURCE_DIR) / "models";
-
 class PalmDetectorTest : public ::testing::Test {
 protected:
     void SetUp() override {
@@ -215,29 +212,6 @@ TEST_F(PalmDetectorTest, ScoresAPalmOnlyWhereThereIsOne) {
     }
     EXPECT_GT(max_logit(photo), 0);  // sigmoid > 0.5, the detection threshold
     EXPECT_LT(max_logit(cv::Mat::zeros(480, 640, CV_8UC3)), 0);
-}
-
-// The frames python/tests/golden/make_golden.py makes: flips, quarter turns, halves.
-std::vector<cv::Mat> transforms(const cv::Mat& image) {
-    const int w = image.cols, h = image.rows;
-    std::vector<cv::Mat> out(6);
-    out[0] = image;
-    cv::flip(image, out[1], 1);
-    cv::flip(image, out[2], 0);
-    cv::rotate(image, out[3], cv::ROTATE_90_CLOCKWISE);
-    cv::rotate(image, out[4], cv::ROTATE_180);
-    cv::rotate(image, out[5], cv::ROTATE_90_COUNTERCLOCKWISE);
-    for (const cv::Rect half : {cv::Rect(0, 0, w / 2, h), cv::Rect(w / 2, 0, w - w / 2, h),
-                                cv::Rect(0, 0, w, h / 2), cv::Rect(0, h / 2, w, h - h / 2)}) {
-        out.push_back(image(half));
-    }
-    return out;
-}
-
-NpyArray golden(const std::string& name) {
-    std::ifstream in(std::string(SIGNSTREAM_SOURCE_DIR "/python/tests/golden/") + name,
-                     std::ios::binary);
-    return read_npy(in);
 }
 
 // One step's golden: rows of box, keypoints, score; the palm count per frame.
@@ -288,29 +262,27 @@ TEST_F(PalmDetectorTest, PipelineMatchesPythonGolden) {
     std::vector<Palm> palms;
     std::size_t frame = 0, roi = 0;
     double max_crop_diff = 0;
-    for (const char* name : {"left_hands.jpg", "right_hands.jpg"}) {  // sorted, as Python
-        const cv::Mat photo = cv::imread((kModels / name).string());
-        if (photo.empty()) {
-            GTEST_SKIP() << "run python/get_models.py";
+    const std::vector<cv::Mat> frames = golden_frames();
+    if (frames.empty()) {
+        GTEST_SKIP() << "run python/get_models.py";
+    }
+    for (const cv::Mat& image : frames) {
+        decode_palms(detector_->raw_boxes(), detector_->raw_scores(), anchors,
+                     detector_->run(image), 0.5f, palms);
+        decoded.expect(palms, frame);
+        weighted_nms(palms, palms.size());  // all, as the golden
+        merged.expect(palms, frame);
+        for (const Palm& palm : palms) {
+            const float* e = &rois.data.at(roi++ * 5);
+            const RotatedRect expected = {e[0], e[1], e[2], e[3], e[4]};
+            const RotatedRect actual = palm_roi(palm);
+            EXPECT_NEAR(actual.cx, expected.cx, 1e-2) << "frame " << frame;
+            EXPECT_NEAR(actual.cy, expected.cy, 1e-2) << "frame " << frame;
+            EXPECT_NEAR(actual.w, expected.w, 1e-2) << "frame " << frame;
+            EXPECT_NEAR(actual.rotation, expected.rotation, 1e-5) << "frame " << frame;
+            max_crop_diff = std::max(max_crop_diff, crop_diff(image, actual, expected));
         }
-        for (const cv::Mat& image : transforms(photo)) {
-            decode_palms(detector_->raw_boxes(), detector_->raw_scores(), anchors,
-                         detector_->run(image), 0.5f, palms);
-            decoded.expect(palms, frame);
-            weighted_nms(palms, palms.size());  // all, as the golden
-            merged.expect(palms, frame);
-            for (const Palm& palm : palms) {
-                const float* e = &rois.data.at(roi++ * 5);
-                const RotatedRect expected = {e[0], e[1], e[2], e[3], e[4]};
-                const RotatedRect actual = palm_roi(palm);
-                EXPECT_NEAR(actual.cx, expected.cx, 1e-2) << "frame " << frame;
-                EXPECT_NEAR(actual.cy, expected.cy, 1e-2) << "frame " << frame;
-                EXPECT_NEAR(actual.w, expected.w, 1e-2) << "frame " << frame;
-                EXPECT_NEAR(actual.rotation, expected.rotation, 1e-5) << "frame " << frame;
-                max_crop_diff = std::max(max_crop_diff, crop_diff(image, actual, expected));
-            }
-            ++frame;
-        }
+        ++frame;
     }
     EXPECT_EQ(frame, decoded.counts.data.size());
     EXPECT_EQ(decoded.row, decoded.rows.shape.at(0));

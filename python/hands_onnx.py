@@ -9,7 +9,9 @@ ssd_anchors_calculator.cc (ssd_anchors), image_to_tensor_converter_opencv.cc
 and image_to_tensor_utils.cc (letterbox, crop, to_image),
 tensors_to_detections_calculator.cc (decode_palms),
 non_max_suppression_calculator.cc (weighted_nms), detections_to_rects_calculator.cc
-and rect_transformation_calculator.cc (rotation, transform_rect, palm_roi).
+and rect_transformation_calculator.cc (rotation, transform_rect, palm_roi),
+hand_landmarks_detector_graph.cc, tensors_to_landmarks_calculator.cc and
+landmark_projection_calculator.cc (hand_landmarks).
 
 ## References
 
@@ -87,11 +89,13 @@ def letterbox(width: int, height: int) -> RotatedRect:
     return RotatedRect(width / 2, height / 2, max(width, height), max(width, height))
 
 
-def crop(image: np.ndarray, rect: RotatedRect, size: int) -> np.ndarray:
-    """RGB uint8 image -> (size, size, 3) float32 in [0, 1]; outside the image is 0.
+def crop(image: np.ndarray, rect: RotatedRect, size: int,
+         border: int = cv2.BORDER_CONSTANT) -> np.ndarray:
+    """RGB uint8 image -> (size, size, 3) float32 in [0, 1].
 
     As MediaPipe's OpenCV ImageToTensor: rect corners -> output corners,
-    perspective warp, bilinear.
+    perspective warp, bilinear. Outside the image is 0 (detector) or the
+    nearest edge pixel with cv2.BORDER_REPLICATE (landmark model).
     """
     src = cv2.boxPoints((
         (rect.cx, rect.cy),
@@ -106,7 +110,7 @@ def crop(image: np.ndarray, rect: RotatedRect, size: int) -> np.ndarray:
         cv2.getPerspectiveTransform(src, dst),
         (size, size),
         flags=cv2.INTER_LINEAR,
-        borderMode=cv2.BORDER_CONSTANT
+        borderMode=border
     )
     return out.astype(np.float32) / 255
 
@@ -220,3 +224,26 @@ def palm_roi(box: np.ndarray, keypoints: np.ndarray,
     rect = RotatedRect((box[0] + box[2]) / 2, (box[1] + box[3]) / 2, box[2] - box[0],
                        box[3] - box[1], rotation(keypoints[0], keypoints[2], target))
     return transform_rect(rect, PALM_SCALE, PALM_SHIFT_Y)
+
+
+# Landmark model (hand_landmarks_detector_graph.cc): crop without letterbox,
+# border unspecified = replicate; z normalized by 224 and kLandmarksNormalizeZ.
+LANDMARK_SIZE = 224
+LANDMARK_Z_NORM = 0.4
+
+
+def hand_landmarks(session, image: np.ndarray, roi: RotatedRect
+                   ) -> tuple[np.ndarray, float, float]:
+    """Run the landmark model on a hand ROI.
+
+    Returns 21 landmarks (x, y, z) in image pixels (z scaled like x, as
+    docs/FORMAT.md), the presence score and P(right hand). session is an
+    onnxruntime session of models/hand_landmarks_detector.onnx.
+    """
+    x = crop(image, roi, LANDMARK_SIZE, cv2.BORDER_REPLICATE)[None]
+    raw, presence, right, _ = session.run(None, {"input_1": x})
+    raw = raw.reshape(-1, 3) / LANDMARK_SIZE
+    points = np.empty_like(raw)
+    points[:, :2] = to_image(raw[:, :2], roi)
+    points[:, 2] = raw[:, 2] / LANDMARK_Z_NORM * roi.w  # LandmarkProjection: z like x
+    return points, float(presence.item()), float(right.item())

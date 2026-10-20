@@ -2,11 +2,12 @@
 
 import warnings
 
+import cv2
 import numpy as np
 import pytest
 
-from hands_onnx import (PALM_TARGET_ANGLE, RotatedRect, crop, decode_palms, iou, letterbox,
-                        normalize_radians, palm_roi, rotation, ssd_anchors, to_image,
+from hands_onnx import (PALM_TARGET_ANGLE, RotatedRect, crop, decode_palms, hand_landmarks, iou,
+                        letterbox, normalize_radians, palm_roi, rotation, ssd_anchors, to_image,
                         transform_rect, weighted_nms)
 
 
@@ -199,3 +200,40 @@ def test_palm_roi_from_box_and_keypoints():
     keypoints[0], keypoints[2] = (100, 100), (140, 100)  # pointing right
     r = palm_roi(box, keypoints, target=np.pi / 2)
     assert (r.cx, r.cy, r.w, r.rotation) == pytest.approx((120, 80, 104, np.pi / 2))
+
+
+def test_crop_border_replicate_extends_edge_pixels():
+    img = np.full((4, 4, 3), 200, np.uint8)
+    out = crop(img, RotatedRect(2, 2, 8, 8), 8, cv2.BORDER_REPLICATE)
+    np.testing.assert_allclose(out, 200 / 255, atol=1e-6)  # no black padding
+
+
+class FakeLandmarkModel:
+    """Returns fixed raw outputs: landmarks in 224 crop pixels, presence, P(right)."""
+
+    def __init__(self, raw):
+        self.raw, self.inputs = np.asarray(raw, np.float32).reshape(1, 63), []
+
+    def run(self, _, feed):
+        self.inputs.append(feed["input_1"])
+        return [self.raw, np.float32([[0.9]]), np.float32([[0.2]]), np.zeros((1, 63), np.float32)]
+
+
+def test_hand_landmarks_projects_to_the_image():
+    raw = np.zeros((21, 3))
+    raw[0] = (112, 112, 8.96)  # crop center; z = 0.1 * 224 * 0.4
+    raw[1] = (112, 0, 0)       # top center of the crop
+    model = FakeLandmarkModel(raw)
+    roi = RotatedRect(300, 200, 100, 100, np.pi / 2)  # hand pointing right
+    points, presence, right = hand_landmarks(model, np.zeros((480, 640, 3), np.uint8), roi)
+    np.testing.assert_allclose(points[0], [300, 200, 10], atol=1e-4)  # z = 0.1 * roi width
+    np.testing.assert_allclose(points[1], [350, 200, 0], atol=1e-4)   # "up" = +x here
+    assert (presence, right) == pytest.approx((0.9, 0.2))
+    assert model.inputs[0].shape == (1, 224, 224, 3)
+
+
+def test_hand_landmarks_crop_replicates_the_image_edge():
+    model = FakeLandmarkModel(np.zeros(63))
+    img = np.full((480, 640, 3), 200, np.uint8)
+    hand_landmarks(model, img, RotatedRect(10, 10, 100, 100, 0.3))  # ROI past the corner
+    np.testing.assert_allclose(model.inputs[0], 200 / 255, atol=1e-6)

@@ -41,6 +41,11 @@ void decode_palms(std::span<const float> raw_boxes, std::span<const float> raw_s
                   std::span<const Anchor> anchors, const RotatedRect& rect, float min_score,
                   std::vector<Palm>& out);
 
+// MediaPipe's weighted NMS, in place (python/hands_onnx.py, weighted_nms): best
+// score first, each output is the score-weighted mean of the palms overlapping
+// it by IoU > 0.3, with the best score. Stops after max_palms outputs.
+void weighted_nms(std::vector<Palm>& palms, std::size_t max_palms);
+
 // MediaPipe's palm detector on whole frames (python/hands_onnx.py, palm_rois).
 class PalmDetector {
 public:

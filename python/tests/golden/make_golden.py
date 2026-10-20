@@ -1,5 +1,7 @@
-"""Write golden inputs/outputs of normalize(), crop() and decode_palms(); the C++
-ports must match them. Needs python/get_models.py and convert_models.py.
+"""Write golden inputs/outputs of normalize(), crop(), decode_palms() and
+weighted_nms(); the C++
+ports must match them.
+Needs python/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
 
@@ -18,7 +20,7 @@ sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
 from features import normalize  # noqa: E402
 from get_models import MODELS_DIR, TEST_IMAGES  # noqa: E402
 from hands_onnx import (DETECTOR_SIZE, RotatedRect, crop, decode_palms,  # noqa: E402
-                        letterbox, ssd_anchors, to_image)
+                        letterbox, ssd_anchors, to_image, weighted_nms)
 
 CROP_SIZE = 32
 # Detector letterbox; a rotated ROI partly outside the image (landmark model).
@@ -70,24 +72,29 @@ def transforms(image: np.ndarray) -> list[np.ndarray]:
             image[:, :w // 2], image[:, w // 2:], image[:h // 2], image[h // 2:]]
 
 
-def palm_golden() -> tuple[np.ndarray, np.ndarray]:
-    """Decoded palms in frame pixels on the transforms of each test photo:
-    (n, 19) rows of box, 7 keypoints (x, y), score; and the count per frame."""
+def palm_golden() -> dict[str, np.ndarray]:
+    """Palms in frame pixels on the transforms of each test photo, decoded
+    ("palms") and after weighted NMS ("nms"): (n, 19) rows of box, 7 keypoints
+    (x, y), score ("_out"); and the count per frame ("_count")."""
     session = ort.InferenceSession(str(MODELS_DIR / "hand_detector.onnx"),
                                    providers=["CPUExecutionProvider"])
     anchors = ssd_anchors()
-    palms, counts = [], []
+    out = {"palms": ([], []), "nms": ([], [])}
     for name in sorted(TEST_IMAGES):
         for frame in transforms(cv2.imread(str(MODELS_DIR / name))):
             rect = letterbox(frame.shape[1], frame.shape[0])
             x = crop(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB), rect, DETECTOR_SIZE)[None]
             raw_boxes, raw_scores = session.run(None, {"input_1": x})
-            boxes, keypoints, scores = decode_palms(raw_boxes[0], raw_scores[0], anchors,
-                                                    MIN_DETECTION)
-            palms.append(np.column_stack([to_image(boxes.reshape(-1, 2, 2), rect).reshape(-1, 4),
-                                          to_image(keypoints, rect).reshape(-1, 14), scores]))
-            counts.append(len(scores))
-    return np.concatenate(palms).astype(np.float32), np.float32(counts)
+            decoded = decode_palms(raw_boxes[0], raw_scores[0], anchors, MIN_DETECTION)
+            for key, (boxes, keypoints, scores) in (("palms", decoded),
+                                                    ("nms", weighted_nms(*decoded))):
+                rows, counts = out[key]
+                rows.append(np.column_stack([to_image(boxes.reshape(-1, 2, 2), rect).reshape(-1, 4),
+                                             to_image(keypoints, rect).reshape(-1, 14), scores]))
+                counts.append(len(scores))
+    return {name: array for key, (rows, counts) in out.items()
+            for name, array in ((f"{key}_out", np.concatenate(rows).astype(np.float32)),
+                                (f"{key}_count", np.float32(counts)))}
 
 
 if __name__ == "__main__":
@@ -97,8 +104,8 @@ if __name__ == "__main__":
     image = np.random.default_rng(0).integers(0, 256, (48, 64, 3), np.uint8)  # RGB
     np.save(HERE / "crop_in.npy", image.astype(np.float32))
     np.save(HERE / "crop_out.npy", np.stack([crop(image, r, CROP_SIZE, b) for r, b in CROP_CASES]))
-    palms, counts = palm_golden()
-    np.save(HERE / "palms_out.npy", palms)
-    np.save(HERE / "palms_count.npy", counts)
-    print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops and {len(palms)} palms"
-          f" in {len(counts)} frames to {HERE}")
+    palms = palm_golden()
+    for name, array in palms.items():
+        np.save(HERE / f"{name}.npy", array)
+    print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops, {len(palms['palms_out'])} palms"
+          f" and {len(palms['nms_out'])} after NMS in {len(palms['nms_count'])} frames to {HERE}")

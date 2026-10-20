@@ -66,6 +66,67 @@ void decode_palms(std::span<const float> raw_boxes, std::span<const float> raw_s
     }
 }
 
+namespace {
+
+// IoU of two xmin, ymin, xmax, ymax boxes; 0 if the union has no area.
+float iou(const std::array<float, 4>& a, const std::array<float, 4>& b) {
+    const float w = std::max(0.0f, std::min(a[2], b[2]) - std::max(a[0], b[0]));
+    const float h = std::max(0.0f, std::min(a[3], b[3]) - std::max(a[1], b[1]));
+    const float inter = w * h;
+    const float area = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
+    return area > 0 ? inter / area : 0;
+}
+
+template <std::size_t N>
+void add_weighted(std::array<double, N>& sum, const std::array<float, N>& v, double w) {
+    for (std::size_t j = 0; j < N; ++j) {
+        sum[j] += w * v[j];
+    }
+}
+
+template <std::size_t N>
+void set_mean(std::array<float, N>& out, const std::array<double, N>& sum, double total) {
+    for (std::size_t j = 0; j < N; ++j) {
+        out[j] = static_cast<float>(sum[j] / total);
+    }
+}
+
+}  // namespace
+
+void weighted_nms(std::vector<Palm>& palms, std::size_t max_palms) {
+    constexpr float kNmsIou = 0.3f;  // NonMaxSuppressionCalculator, min_suppression_threshold
+    std::ranges::stable_sort(palms, std::ranges::greater{}, &Palm::score);
+    // [begin, first): outputs; [first, last): palms not merged yet, by score.
+    auto first = palms.begin(), last = palms.end();
+    while (first != last && static_cast<std::size_t>(first - palms.begin()) < max_palms) {
+        const Palm best = *first++;
+        // A zero-area best palm merges nothing, not even itself: MediaPipe keeps it and stops.
+        if (iou(best.box, best.box) <= kNmsIou) {
+            last = first;
+            break;
+        }
+        double total = 0;
+        std::array<double, 4> box{};
+        std::array<double, 2 * kPalmKeypoints> keypoints{};
+        auto keep = first;
+        for (auto it = std::prev(first); it != last; ++it) {  // best itself, then the rest
+            const Palm palm = *it;
+            if (iou(best.box, palm.box) <= kNmsIou) {
+                *keep++ = palm;
+                continue;
+            }
+            total += palm.score;
+            add_weighted(box, palm.box, palm.score);
+            add_weighted(keypoints, palm.keypoints, palm.score);
+        }
+        Palm& merged = *std::prev(first);  // best's slot; keeps its score
+        set_mean(merged.box, box, total);
+        set_mean(merged.keypoints, keypoints, total);
+        last = keep;
+    }
+    palms.erase(first, palms.end());
+}
+
 PalmDetector::PalmDetector(const std::filesystem::path& model) : model_(model) {
     if (model_.input().size() != kDetectorSize * kDetectorSize * 3 || model_.output_count() != 2) {
         throw std::runtime_error("not the palm detector: " + model.string());

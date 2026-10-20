@@ -116,6 +116,66 @@ TEST(DecodePalms, RejectsOutputsNotMatchingTheAnchors) {
                  std::invalid_argument);
 }
 
+// A palm with all keypoints at (xmin, xmin).
+Palm palm(float score, const std::array<float, 4>& box) {
+    Palm p{box, {}, score};
+    p.keypoints.fill(box[0]);
+    return p;
+}
+
+std::vector<float> scores(const std::vector<Palm>& palms) {
+    std::vector<float> out;
+    for (const Palm& p : palms) {
+        out.push_back(p.score);
+    }
+    return out;
+}
+
+TEST(WeightedNms, MergesOverlapsWeightedByScoreBestFirst) {
+    std::vector<Palm> palms = {palm(0.6f, {1, 1, 11, 11}),  // IoU 81/119 with the best
+                               palm(0.8f, {100, 100, 110, 110}),
+                               palm(0.9f, {0, 0, 10, 10})};
+    weighted_nms(palms, 3);
+    ASSERT_EQ(scores(palms), (std::vector<float>{0.9f, 0.8f}));  // best's score
+    // (0.9 * 0 + 0.6 * 1) / 1.5 = 0.4
+    const std::array<float, 4> box = {0.4f, 0.4f, 10.4f, 10.4f};
+    for (int j = 0; j < 4; ++j) {
+        EXPECT_FLOAT_EQ(palms[0].box[j], box[j]) << j;
+    }
+    for (float v : palms[0].keypoints) {
+        EXPECT_FLOAT_EQ(v, 0.4f);
+    }
+    EXPECT_EQ(palms[1].box, (std::array<float, 4>{100, 100, 110, 110}));
+}
+
+TEST(WeightedNms, MergesOnlyAboveTheIouThreshold) {
+    std::vector<Palm> palms = {palm(0.9f, {0, 0, 10, 10}),
+                               palm(0.8f, {0, 0, 3, 10}),     // IoU 0.3: kept apart
+                               palm(0.7f, {0, 0, 3.5f, 10})};  // IoU 0.35: merged
+    weighted_nms(palms, 3);
+    ASSERT_EQ(scores(palms), (std::vector<float>{0.9f, 0.8f}));
+    EXPECT_FLOAT_EQ(palms[0].box[2], (0.9f * 10 + 0.7f * 3.5f) / 1.6f);
+}
+
+// A zero-area box overlaps nothing, not even itself; MediaPipe stops there.
+TEST(WeightedNms, StopsAtAZeroAreaBestPalm) {
+    std::vector<Palm> palms = {palm(0.8f, {0, 0, 10, 10}), palm(0.9f, {5, 0, 5, 10})};
+    weighted_nms(palms, 2);
+    ASSERT_EQ(scores(palms), (std::vector<float>{0.9f}));
+    EXPECT_EQ(palms[0].box, (std::array<float, 4>{5, 0, 5, 10}));
+}
+
+TEST(WeightedNms, KeepsAtMostMaxPalms) {
+    // Apart along both axes: no negative overlap width x height counted as area.
+    std::vector<Palm> palms = {palm(0.7f, {0, 0, 10, 10}), palm(0.9f, {20, 20, 30, 30}),
+                               palm(0.8f, {40, 40, 50, 50})};
+    weighted_nms(palms, 2);
+    EXPECT_EQ(scores(palms), (std::vector<float>{0.9f, 0.8f}));
+    palms.clear();
+    weighted_nms(palms, 2);
+    EXPECT_TRUE(palms.empty());
+}
+
 const fs::path kModels = fs::path(SIGNSTREAM_SOURCE_DIR) / "models";
 
 class PalmDetectorTest : public ::testing::Test {
@@ -179,13 +239,37 @@ NpyArray golden(const std::string& name) {
     return read_npy(in);
 }
 
-// python/tests/golden: hands_onnx.decode_palms + to_image on 20 frames. #56
-// asks for 1 px; exact today (same model input, same float math).
-TEST_F(PalmDetectorTest, DecodeMatchesPythonGolden) {
-    const NpyArray expected = golden("palms_out.npy"), counts = golden("palms_count.npy");
+// One step's golden: rows of box, keypoints, score; the palm count per frame.
+struct GoldenPalms {
+    explicit GoldenPalms(const std::string& step)
+        : rows(golden(step + "_out.npy")), counts(golden(step + "_count.npy")) {}
+
+    void expect(const std::vector<Palm>& palms, std::size_t frame) {
+        ASSERT_EQ(palms.size(), counts.data.at(frame)) << "frame " << frame;
+        for (const Palm& palm : palms) {
+            const float* e = &rows.data.at(row++ * (kRow + 1));
+            for (std::size_t j = 0; j < 4; ++j) {
+                EXPECT_NEAR(palm.box[j], e[j], 1e-3) << "frame " << frame;
+            }
+            for (std::size_t j = 0; j < palm.keypoints.size(); ++j) {
+                EXPECT_NEAR(palm.keypoints[j], e[4 + j], 1e-3) << "frame " << frame;
+            }
+            EXPECT_NEAR(palm.score, e[kRow], 1e-6) << "frame " << frame;
+        }
+    }
+
+    NpyArray rows, counts;
+    std::size_t row = 0;
+};
+
+// python/tests/golden: hands_onnx.decode_palms, then weighted_nms (12 frames with
+// two hands), mapped by to_image, on 20 frames. #56 and #57 ask for 1 px;
+// decode is exact, NMS within 1e-4 px (C++ averages in pixels, Python in [0, 1]).
+TEST_F(PalmDetectorTest, DecodeAndNmsMatchPythonGolden) {
+    GoldenPalms decoded("palms"), merged("nms");
     const std::vector<Anchor> anchors = ssd_anchors();
     std::vector<Palm> palms;
-    std::size_t frame = 0, row = 0;
+    std::size_t frame = 0;
     for (const char* name : {"left_hands.jpg", "right_hands.jpg"}) {  // sorted, as Python
         const cv::Mat photo = cv::imread((kModels / name).string());
         if (photo.empty()) {
@@ -194,22 +278,15 @@ TEST_F(PalmDetectorTest, DecodeMatchesPythonGolden) {
         for (const cv::Mat& image : transforms(photo)) {
             decode_palms(detector_->raw_boxes(), detector_->raw_scores(), anchors,
                          detector_->run(image), 0.5f, palms);
-            ASSERT_EQ(palms.size(), counts.data.at(frame)) << "frame " << frame;
-            for (const Palm& palm : palms) {
-                const float* e = &expected.data.at(row++ * (kRow + 1));
-                for (std::size_t j = 0; j < 4; ++j) {
-                    EXPECT_NEAR(palm.box[j], e[j], 1e-3) << "frame " << frame;
-                }
-                for (std::size_t j = 0; j < palm.keypoints.size(); ++j) {
-                    EXPECT_NEAR(palm.keypoints[j], e[4 + j], 1e-3) << "frame " << frame;
-                }
-                EXPECT_NEAR(palm.score, e[kRow], 1e-6) << "frame " << frame;
-            }
+            decoded.expect(palms, frame);
+            weighted_nms(palms, palms.size());  // all, as the golden
+            merged.expect(palms, frame);
             ++frame;
         }
     }
-    EXPECT_EQ(frame, counts.data.size());
-    EXPECT_EQ(row, expected.shape.at(0));
+    EXPECT_EQ(frame, decoded.counts.data.size());
+    EXPECT_EQ(decoded.row, decoded.rows.shape.at(0));
+    EXPECT_EQ(merged.row, merged.rows.shape.at(0));
 }
 
 TEST(PalmDetector, RejectsAnotherModel) {

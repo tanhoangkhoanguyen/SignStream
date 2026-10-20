@@ -12,7 +12,9 @@ non_max_suppression_calculator.cc (weighted_nms), detections_to_rects_calculator
 and rect_transformation_calculator.cc (rotation, transform_rect, palm_roi),
 hand_landmarks_detector_graph.cc, tensors_to_landmarks_calculator.cc and
 landmark_projection_calculator.cc (hand_landmarks), hand_landmarker_graph.cc and
-hand_landmarks_deduplication_calculator.cc (HandPipeline, deduplicate).
+hand_landmarks_deduplication_calculator.cc (HandPipeline, deduplicate),
+hand_landmarks_to_rect_calculator.cc (landmarks_roi), hand_association_calculator.cc
+and util/rectangle_util.cc (HandPipeline.track).
 
 ## References
 
@@ -232,6 +234,42 @@ def palm_roi(box: np.ndarray, keypoints: np.ndarray,
     return transform_rect(rect, PALM_SCALE, PALM_SHIFT_Y)
 
 
+# HandLandmarksToRect + RectTransformation options (hand_landmarks_detector_graph.cc):
+# the next frame's ROI from the wrist, finger base and MCP landmarks.
+TRACK_LANDMARKS = [0, 1, 2, 3, 5, 6, 9, 10, 13, 14, 17, 18]
+TRACK_SCALE = 2.0
+TRACK_SHIFT_Y = -0.1
+FLT_MIN = float(np.finfo(np.float32).tiny)  # MediaPipe's start for each max
+
+
+def landmarks_roi(points: np.ndarray) -> RotatedRect:
+    """Hand landmarks (21, 2+) in pixels -> ROI for the next frame.
+
+    Rotated so wrist -> middle of the middle MCP and (index MCP + ring MCP) / 2
+    points up; bounds of TRACK_LANDMARKS in that rotated frame, then squared,
+    scaled and shifted toward the fingers.
+    """
+    p = points[TRACK_LANDMARKS, :2]
+    angle = rotation(p[0], ((p[4] + p[8]) / 2 + p[6]) / 2, np.pi / 2)
+    # MediaPipe starts each max at FLT_MIN (smallest positive float), not -inf.
+    center = (np.maximum(p.max(axis=0), FLT_MIN) + p.min(axis=0)) / 2
+    c, s = np.cos(-angle), np.sin(-angle)  # into the rect's frame
+    d = p - center
+    q = np.stack([d[:, 0] * c - d[:, 1] * s, d[:, 0] * s + d[:, 1] * c], axis=1)
+    hi, lo = np.maximum(q.max(axis=0), FLT_MIN), q.min(axis=0)
+    mid = (hi + lo) / 2
+    c, s = np.cos(angle), np.sin(angle)  # back to the image
+    rect = RotatedRect(center[0] + mid[0] * c - mid[1] * s, center[1] + mid[0] * s + mid[1] * c,
+                       hi[0] - lo[0], hi[1] - lo[1], angle)
+    return transform_rect(rect, TRACK_SCALE, TRACK_SHIFT_Y)
+
+
+def bounds_box(rect: RotatedRect) -> np.ndarray:
+    """xmin, ymin, xmax, ymax of the rect, rotation ignored (rectangle_util ToRectangle)."""
+    return np.array([rect.cx - rect.w / 2, rect.cy - rect.h / 2,
+                     rect.cx + rect.w / 2, rect.cy + rect.h / 2])
+
+
 # Landmark model (hand_landmarks_detector_graph.cc): crop without letterbox,
 # border unspecified = replicate; z normalized by 224 and kLandmarksNormalizeZ.
 LANDMARK_SIZE = 224
@@ -293,18 +331,21 @@ def deduplicate(hands: list) -> list:
 
 
 class HandPipeline:
-    """MediaPipe's HandLandmarker in IMAGE mode: palm detector on every image.
+    """MediaPipe's HandLandmarker: IMAGE mode (__call__, palm detector on every
+    image) or VIDEO mode (track, one call per frame in order).
 
     detector / landmarker: onnxruntime sessions of the two models (or anything
     with the same run()); see from_models(). Thresholds as docs/FORMAT.md.
     """
 
     def __init__(self, detector, landmarker, num_hands: int = 2, min_detection: float = 0.5,
-                 min_presence: float = 0.5, target_angle: float = PALM_TARGET_ANGLE):
+                 min_presence: float = 0.5, min_tracking: float = 0.5,
+                 target_angle: float = PALM_TARGET_ANGLE):
         self.detector, self.landmarker = detector, landmarker
         self.num_hands, self.min_detection, self.min_presence = num_hands, min_detection, min_presence
-        self.target_angle = target_angle
+        self.min_tracking, self.target_angle = min_tracking, target_angle
         self.anchors = ssd_anchors()  # once, not per image
+        self.tracked: list[RotatedRect] = []  # VIDEO mode: ROIs from the last frame
 
     @classmethod
     def from_models(cls, models_dir: Path = MODELS_DIR, **kwargs) -> "HandPipeline":
@@ -327,5 +368,25 @@ class HandPipeline:
 
     def __call__(self, image: np.ndarray) -> list[tuple[np.ndarray, float, float]]:
         """RGB uint8 image -> per hand (landmarks (21, 3) pixels, presence, P(right))."""
-        hands = (hand_landmarks(self.landmarker, image, roi) for roi in self.palm_rois(image))
+        return self.landmarks(image, self.palm_rois(image))
+
+    def track(self, image: np.ndarray) -> list[tuple[np.ndarray, float, float]]:
+        """As __call__, in VIDEO mode: the hands found in the last frame give
+        their ROIs, and the palm detector runs only while fewer than num_hands
+        are tracked. A detected palm is added unless its ROI overlaps a kept
+        one by IoU > min_tracking (bounds, rotation ignored)."""
+        rois = list(self.tracked)
+        if len(rois) < self.num_hands:
+            for roi in self.palm_rois(image):
+                boxes = np.array([bounds_box(r) for r in rois]).reshape(-1, 4)
+                if not (iou(bounds_box(roi), boxes) > self.min_tracking).any():
+                    rois.append(roi)
+        hands = self.landmarks(image, rois[:self.num_hands])
+        self.tracked = [landmarks_roi(hand[0]) for hand in hands]
+        return hands
+
+    def landmarks(self, image: np.ndarray, rois: list[RotatedRect]
+                  ) -> list[tuple[np.ndarray, float, float]]:
+        """Hands in the ROIs that pass min_presence, duplicates dropped."""
+        hands = (hand_landmarks(self.landmarker, image, roi) for roi in rois)
         return deduplicate([hand for hand in hands if hand[1] > self.min_presence])

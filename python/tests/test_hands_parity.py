@@ -1,4 +1,5 @@
-"""HandPipeline (ONNX) matches MediaPipe's HandLandmarker in IMAGE mode (#53).
+"""HandPipeline (ONNX) matches MediaPipe's HandLandmarker in IMAGE mode (#53)
+and VIDEO mode (#20).
 
 Run on MediaPipe's test photos, letterboxed to the recording size (640x480).
 """
@@ -14,7 +15,9 @@ from get_models import HAND_LANDMARKER, MODELS_DIR, TEST_IMAGES
 from hands_onnx import HandPipeline
 from record import HEIGHT, WIDTH
 
-MAX_MEAN_ERROR = 2.0  # px, mean landmark (x, y) distance per hand
+# px, mean landmark (x, y) distance per hand. #53 asks for 2; measured 0.1. A
+# tracking ROI not shifted toward the fingers is already off by 2 px.
+MAX_MEAN_ERROR = 0.5
 
 PATHS = [MODELS_DIR / name for name in TEST_IMAGES]
 MODELS = [MODELS_DIR / f"{name}.onnx" for name in ("hand_detector", "hand_landmarks_detector")]
@@ -60,8 +63,50 @@ def test_finds_the_same_hands_as_mediapipe(frames):
         np.testing.assert_array_equal(ours[..., 3], theirs[..., 3])
 
 
+def expect_same(ours, theirs):
+    np.testing.assert_array_equal(ours[..., 3], theirs[..., 3])
+    present = theirs[:, 0, 3] == 1
+    error = np.linalg.norm(ours[present, :, :2] - theirs[present, :, :2], axis=-1)
+    assert (error.mean(axis=1) < MAX_MEAN_ERROR).all(), error.mean(axis=1)
+
+
 def test_landmarks_match_mediapipe(frames):
     for ours, theirs in frames:
-        present = theirs[:, 0, 3] == 1
-        error = np.linalg.norm(ours[present, :, :2] - theirs[present, :, :2], axis=-1)
-        assert (error.mean(axis=1) < MAX_MEAN_ERROR).all()
+        expect_same(ours, theirs)
+
+
+def shifted(image: np.ndarray, dx: int, dy: int) -> np.ndarray:
+    return cv2.warpAffine(image, np.float32([[1, 0, dx], [0, 1, dy]]), image.shape[1::-1])
+
+
+class CountingSession:
+    """An onnxruntime session that counts its runs."""
+
+    def __init__(self, session):
+        self.session, self.runs = session, 0
+
+    def run(self, *args):
+        self.runs += 1
+        return self.session.run(*args)
+
+
+def test_tracking_matches_mediapipe_video_mode():
+    """A take per photo: hands moving (tracked), 2 black frames (lost), back (found)."""
+    for path in PATHS:
+        image = recording_frame(path)
+        take = ([shifted(image, 3 * k, 2 * k) for k in range(6)] + [np.zeros_like(image)] * 2
+                + [shifted(image, -2 * k, k) for k in range(4)])
+        options = vision.HandLandmarkerOptions(
+            base_options=BaseOptions(model_asset_path=str(HAND_LANDMARKER)),
+            running_mode=vision.RunningMode.VIDEO, **DETECTION)
+        pipeline = HandPipeline.from_models()
+        pipeline.detector = CountingSession(pipeline.detector)
+        with vision.HandLandmarker.create_from_options(options) as landmarker:
+            for t, frame in enumerate(take):
+                hands = pipeline.track(frame)
+                ours = assign_slots(np.array([h[0] for h in hands]).reshape(-1, 21, 3),
+                                    ["Right" if h[2] > 0.5 else "Left" for h in hands])
+                result = landmarker.detect_for_video(mp.Image(mp.ImageFormat.SRGB, frame), t * 33)
+                expect_same(ours, to_frame(result, frame.shape))
+        # First frame; second black frame (both hands lost on the first); back.
+        assert pipeline.detector.runs == 3

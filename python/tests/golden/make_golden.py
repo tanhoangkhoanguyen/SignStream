@@ -1,18 +1,25 @@
-"""Write golden normalize() input/output; the C++ normalize must match them.
+"""Write golden inputs/outputs of normalize() and crop(); the C++ ports must match them.
 
     uv run python python/tests/golden/make_golden.py
 
-Re-run only when the normalization in docs/FORMAT.md changes; commit both files.
+Re-run only when normalize or crop changes; commit the .npy files.
 """
 
 import sys
 from pathlib import Path
 
+import cv2
 import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
 from features import normalize  # noqa: E402
+from hands_onnx import RotatedRect, crop, letterbox  # noqa: E402
+
+CROP_SIZE = 32
+# Detector letterbox; a rotated ROI partly outside the image (landmark model).
+CROP_CASES = [(letterbox(64, 48), cv2.BORDER_CONSTANT),
+              (RotatedRect(50, 20, 40, 30, 0.7), cv2.BORDER_REPLICATE)]
 
 
 def hand(rng, x0, y0, w, h):
@@ -52,4 +59,7 @@ if __name__ == "__main__":
     x = golden_input()
     np.save(HERE / "normalize_in.npy", x)
     np.save(HERE / "normalize_out.npy", normalize(x))
-    print(f"wrote {len(x)} frames to {HERE}")
+    image = np.random.default_rng(0).integers(0, 256, (48, 64, 3), np.uint8)  # RGB
+    np.save(HERE / "crop_in.npy", image.astype(np.float32))
+    np.save(HERE / "crop_out.npy", np.stack([crop(image, r, CROP_SIZE, b) for r, b in CROP_CASES]))
+    print(f"wrote {len(x)} frames and {len(CROP_CASES)} crops to {HERE}")

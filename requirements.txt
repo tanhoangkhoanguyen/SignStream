@@ -1,8 +1,9 @@
 # Python 3.12 (see .python-version)
 mediapipe==1.1.0
 # MediaPipe depends on opencv-contrib-python; installing opencv-python too
-# would give two conflicting cv2 packages.
-opencv-contrib-python==5.0.0.93
+# would give two conflicting cv2 packages. Same version as the C++ build
+# (vcpkg opencv4): OpenCV 5 warps differently, so crops would not match.
+opencv-contrib-python==4.14.0.94
 numpy==2.5.3
 torch==2.14.1
 onnx==1.23.2

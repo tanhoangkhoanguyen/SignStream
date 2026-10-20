@@ -17,6 +17,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "core/npy.h"
+#include "core/roi.h"
 
 namespace signstream {
 namespace {
@@ -262,14 +263,31 @@ struct GoldenPalms {
     std::size_t row = 0;
 };
 
+// Mean |a - b| in 0-255 levels of the landmark crops of two ROIs.
+double crop_diff(const cv::Mat& bgr, const RotatedRect& a, const RotatedRect& b) {
+    constexpr int kSize = 224;  // landmark model input
+    std::vector<float> ca(kSize * kSize * 3), cb(ca.size());
+    crop(bgr, a, kSize, cv::BORDER_REPLICATE, ca);
+    crop(bgr, b, kSize, cv::BORDER_REPLICATE, cb);
+    double sum = 0;
+    for (std::size_t i = 0; i < ca.size(); ++i) {
+        sum += std::abs(ca[i] - cb[i]);
+    }
+    return 255 * sum / ca.size();
+}
+
 // python/tests/golden: hands_onnx.decode_palms, then weighted_nms (12 frames with
-// two hands), mapped by to_image, on 20 frames. #56 and #57 ask for 1 px;
-// decode is exact, NMS within 1e-4 px (C++ averages in pixels, Python in [0, 1]).
-TEST_F(PalmDetectorTest, DecodeAndNmsMatchPythonGolden) {
+// two hands), mapped by to_image, then palm_roi, on 20 frames. #56 and #57 ask
+// for 1 px: decode is exact, NMS within 1e-4 px (C++ averages in pixels, Python
+// in [0, 1]). #18 asks for a mean crop diff < 2 levels. crop() matches Python
+// for the same rect (crop_test), so the ROIs' crops are compared here.
+TEST_F(PalmDetectorTest, PipelineMatchesPythonGolden) {
     GoldenPalms decoded("palms"), merged("nms");
+    const NpyArray rois = golden("rois_out.npy");
     const std::vector<Anchor> anchors = ssd_anchors();
     std::vector<Palm> palms;
-    std::size_t frame = 0;
+    std::size_t frame = 0, roi = 0;
+    double max_crop_diff = 0;
     for (const char* name : {"left_hands.jpg", "right_hands.jpg"}) {  // sorted, as Python
         const cv::Mat photo = cv::imread((kModels / name).string());
         if (photo.empty()) {
@@ -281,12 +299,25 @@ TEST_F(PalmDetectorTest, DecodeAndNmsMatchPythonGolden) {
             decoded.expect(palms, frame);
             weighted_nms(palms, palms.size());  // all, as the golden
             merged.expect(palms, frame);
+            for (const Palm& palm : palms) {
+                const float* e = &rois.data.at(roi++ * 5);
+                const RotatedRect expected = {e[0], e[1], e[2], e[3], e[4]};
+                const RotatedRect actual = palm_roi(palm);
+                EXPECT_NEAR(actual.cx, expected.cx, 1e-2) << "frame " << frame;
+                EXPECT_NEAR(actual.cy, expected.cy, 1e-2) << "frame " << frame;
+                EXPECT_NEAR(actual.w, expected.w, 1e-2) << "frame " << frame;
+                EXPECT_NEAR(actual.rotation, expected.rotation, 1e-5) << "frame " << frame;
+                max_crop_diff = std::max(max_crop_diff, crop_diff(image, actual, expected));
+            }
             ++frame;
         }
     }
     EXPECT_EQ(frame, decoded.counts.data.size());
     EXPECT_EQ(decoded.row, decoded.rows.shape.at(0));
     EXPECT_EQ(merged.row, merged.rows.shape.at(0));
+    EXPECT_EQ(roi, rois.shape.at(0));
+    EXPECT_LT(max_crop_diff, 2);
+    RecordProperty("max_crop_diff", std::to_string(max_crop_diff));
 }
 
 TEST(PalmDetector, RejectsAnotherModel) {

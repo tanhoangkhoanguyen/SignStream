@@ -1,5 +1,5 @@
-"""Write golden inputs/outputs of normalize(), crop(), decode_palms() and
-weighted_nms(); the C++
+"""Write golden inputs/outputs of normalize(), crop(), decode_palms(),
+weighted_nms() and palm_roi(); the C++
 ports must match them.
 Needs python/get_models.py and convert_models.py.
 
@@ -9,6 +9,7 @@ Re-run only when one of them changes; commit the .npy files.
 """
 
 import sys
+from dataclasses import astuple
 from pathlib import Path
 
 import cv2
@@ -20,7 +21,7 @@ sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
 from features import normalize  # noqa: E402
 from get_models import MODELS_DIR, TEST_IMAGES  # noqa: E402
 from hands_onnx import (DETECTOR_SIZE, RotatedRect, crop, decode_palms,  # noqa: E402
-                        letterbox, ssd_anchors, to_image, weighted_nms)
+                        letterbox, palm_roi, ssd_anchors, to_image, weighted_nms)
 
 CROP_SIZE = 32
 # Detector letterbox; a rotated ROI partly outside the image (landmark model).
@@ -97,6 +98,11 @@ def palm_golden() -> dict[str, np.ndarray]:
                                 (f"{key}_count", np.float32(counts)))}
 
 
+def roi_golden(nms: np.ndarray) -> np.ndarray:
+    """Hand ROI of each palm row after NMS: (n, 5) cx, cy, w, h, rotation."""
+    return np.float32([astuple(palm_roi(row[:4], row[4:18].reshape(-1, 2))) for row in nms])
+
+
 if __name__ == "__main__":
     x = golden_input()
     np.save(HERE / "normalize_in.npy", x)
@@ -105,6 +111,7 @@ if __name__ == "__main__":
     np.save(HERE / "crop_in.npy", image.astype(np.float32))
     np.save(HERE / "crop_out.npy", np.stack([crop(image, r, CROP_SIZE, b) for r, b in CROP_CASES]))
     palms = palm_golden()
+    palms["rois_out"] = roi_golden(palms["nms_out"])
     for name, array in palms.items():
         np.save(HERE / f"{name}.npy", array)
     print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops, {len(palms['palms_out'])} palms"

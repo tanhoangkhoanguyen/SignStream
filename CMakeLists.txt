@@ -50,3 +50,8 @@ target_link_libraries(hello_cv PRIVATE ${OpenCV_LIBS})
 add_executable(hello_ort apps/hello_ort.cpp)
 target_link_libraries(hello_ort PRIVATE onnxruntime::onnxruntime)
 signstream_copy_runtime_dlls(hello_ort)
+
+add_executable(track apps/track.cpp)
+target_link_libraries(track PRIVATE signstream_core)
+target_compile_definitions(track PRIVATE SIGNSTREAM_SOURCE_DIR="${CMAKE_SOURCE_DIR}")  # models/
+signstream_copy_runtime_dlls(track)

@@ -1,6 +1,9 @@
 #pragma once
 
+#include <array>
+
 #include "core/crop.h"
+#include "core/frame.h"
 #include "core/palm_detector.h"
 
 namespace signstream {
@@ -18,5 +21,9 @@ RotatedRect transform_rect(const RotatedRect& rect, float scale, float shift_y);
 // Palm in frame pixels -> hand ROI for the landmark model, rotated so wrist ->
 // middle finger MCP points to the target angle (python/hands_onnx.py, palm_roi).
 RotatedRect palm_roi(const Palm& palm);
+
+// Hand landmarks (x, y, z per landmark) in frame pixels -> ROI for the next
+// frame in VIDEO mode (python/hands_onnx.py, landmarks_roi).
+RotatedRect landmarks_roi(const std::array<float, kLandmarks * 3>& points);
 
 }  // namespace signstream

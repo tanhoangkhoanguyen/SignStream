@@ -1,5 +1,5 @@
 """Write golden inputs/outputs of normalize(), crop() and the hand pipeline
-(decode_palms, weighted_nms, palm_roi, hand_landmarks); the C++ ports must match
+(decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi); the C++ ports must match
 them. Needs python/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
@@ -19,8 +19,8 @@ sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
 from features import normalize  # noqa: E402
 from get_models import MODELS_DIR, TEST_IMAGES  # noqa: E402
 from hands_onnx import (DETECTOR_SIZE, HandPipeline, RotatedRect, crop,  # noqa: E402
-                        decode_palms, hand_landmarks, letterbox, palm_roi, to_image,
-                        weighted_nms)
+                        decode_palms, hand_landmarks, landmarks_roi, letterbox, palm_roi,
+                        to_image, weighted_nms)
 
 CROP_SIZE = 32
 # Detector letterbox; a rotated ROI partly outside the image (landmark model).
@@ -78,7 +78,8 @@ def pipeline_golden() -> dict[str, np.ndarray]:
     Palms in frame pixels, decoded ("palms") and after weighted NMS ("nms"):
     (n, 19) rows of box, 7 keypoints (x, y), score ("_out"); the count per frame
     ("_count"). Per palm after NMS: its ROI ("rois_out": cx, cy, w, h, rotation)
-    and landmarks ("hands_out": 21 x (x, y, z) frame pixels, presence, P(right)).
+    and landmarks ("hands_out": 21 x (x, y, z) frame pixels, presence, P(right)),
+    and the next frame's ROI from those landmarks ("tracks_out", as rois_out).
     """
     pipeline = HandPipeline.from_models()
     out = {"palms": ([], []), "nms": ([], [])}
@@ -104,7 +105,10 @@ def pipeline_golden() -> dict[str, np.ndarray]:
     arrays = {name: array for key, (rows, counts) in out.items()
               for name, array in ((f"{key}_out", np.concatenate(rows).astype(np.float32)),
                                   (f"{key}_count", np.float32(counts)))}
-    return arrays | {"rois_out": np.float32(rois), "hands_out": np.float32(hands)}
+    hands = np.float32(hands)
+    tracks = [astuple(landmarks_roi(hand[:63].reshape(-1, 3))) for hand in hands]  # as saved
+    return arrays | {"rois_out": np.float32(rois), "hands_out": hands,
+                     "tracks_out": np.float32(tracks)}
 
 
 if __name__ == "__main__":

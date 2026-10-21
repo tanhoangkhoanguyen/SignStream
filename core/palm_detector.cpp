@@ -66,9 +66,6 @@ void decode_palms(std::span<const float> raw_boxes, std::span<const float> raw_s
     }
 }
 
-namespace {
-
-// IoU of two xmin, ymin, xmax, ymax boxes; 0 if the union has no area.
 float iou(const std::array<float, 4>& a, const std::array<float, 4>& b) {
     const float w = std::max(0.0f, std::min(a[2], b[2]) - std::max(a[0], b[0]));
     const float h = std::max(0.0f, std::min(a[3], b[3]) - std::max(a[1], b[1]));
@@ -76,6 +73,8 @@ float iou(const std::array<float, 4>& a, const std::array<float, 4>& b) {
     const float area = (a[2] - a[0]) * (a[3] - a[1]) + (b[2] - b[0]) * (b[3] - b[1]) - inter;
     return area > 0 ? inter / area : 0;
 }
+
+namespace {
 
 template <std::size_t N>
 void add_weighted(std::array<double, N>& sum, const std::array<float, N>& v, double w) {

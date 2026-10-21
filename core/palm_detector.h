@@ -41,6 +41,9 @@ void decode_palms(std::span<const float> raw_boxes, std::span<const float> raw_s
                   std::span<const Anchor> anchors, const RotatedRect& rect, float min_score,
                   std::vector<Palm>& out);
 
+// IoU of two xmin, ymin, xmax, ymax boxes; 0 if the union has no area.
+float iou(const std::array<float, 4>& a, const std::array<float, 4>& b);
+
 // MediaPipe's weighted NMS, in place (python/hands_onnx.py, weighted_nms): best
 // score first, each output is the score-weighted mean of the palms overlapping
 // it by IoU > 0.3, with the best score. Stops after max_palms outputs.

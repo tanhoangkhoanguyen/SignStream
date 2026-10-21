@@ -104,10 +104,12 @@ def crop(image: np.ndarray, rect: RotatedRect, size: int,
     perspective warp, bilinear. Outside the image is 0 (detector) or the
     nearest edge pixel with cv2.BORDER_REPLICATE (landmark model).
     """
+    # Degrees as MediaPipe: rotation * 180.f in float32, / M_PI in float64.
+    degrees = float(np.float32(rect.rotation) * np.float32(180)) / np.pi
     src = cv2.boxPoints((
         (rect.cx, rect.cy),
         (rect.w, rect.h),
-        np.degrees(rect.rotation)
+        degrees
     ))
     dst = np.float32([
         [0, size], [0, 0], [size, 0], [size, size]

@@ -27,9 +27,8 @@ protected:
 
 // python/tests/golden: hands_onnx.hand_landmarks on Python's ROI of each palm
 // after NMS (rois_out, nms_count), on 20 frames with both handednesses. #19 asks
-// for 1 px; measured 0.013 px (x, y), 0.034 px (z): Python's crop turns the
-// float32 rotation into degrees in float32, C++ in double, so a few crop pixels
-// differ by up to 3 levels.
+// for 1 px; measured 6e-5 px: both crops turn the rotation into degrees as
+// MediaPipe does.
 TEST_F(LandmarkDetectorTest, MatchesPythonGoldenOnTheSameRois) {
     const NpyArray rois = golden("rois_out.npy"), hands = golden("hands_out.npy");
     const NpyArray counts = golden("nms_count.npy");
@@ -47,7 +46,7 @@ TEST_F(LandmarkDetectorTest, MatchesPythonGoldenOnTheSameRois) {
             const float* e = &hands.data.at(row * kHandRow);
             const float presence = detector_->run(frames[f], {r[0], r[1], r[2], r[3], r[4]}, hand);
             for (std::size_t j = 0; j < hand.points.size(); ++j) {
-                ASSERT_NEAR(hand.points[j], e[j], 0.1) << "frame " << f << " value " << j;
+                ASSERT_NEAR(hand.points[j], e[j], 1e-3) << "frame " << f << " value " << j;
             }
             EXPECT_NEAR(presence, e[kLandmarks * 3], 1e-4) << "frame " << f;
             EXPECT_EQ(hand.right, e[kLandmarks * 3 + 1] > 0.5f) << "frame " << f;

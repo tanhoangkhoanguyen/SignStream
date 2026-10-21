@@ -1,5 +1,5 @@
 """Write golden inputs/outputs of normalize(), crop() and the hand pipeline
-(decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi); the C++ ports must match
+(decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi, track); the C++ ports must match
 them. Needs python/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
@@ -111,6 +111,37 @@ def pipeline_golden() -> dict[str, np.ndarray]:
                      "tracks_out": np.float32(tracks)}
 
 
+def take(image: np.ndarray) -> list[np.ndarray]:
+    """15 frames both languages make exactly: the photo moving by whole pixels
+    (tracked), 2 black frames (both hands lost), moving again (found), its left
+    half black (one hand lost), then whole twice (found while one is tracked:
+    its palm scores below the tracked hand's, so the tracked palm must be
+    dropped by IoU before keeping num_hands)."""
+    def shifted(dx: int, dy: int) -> np.ndarray:
+        out = np.zeros_like(image)
+        out[dy:, dx:] = image[:image.shape[0] - dy, :image.shape[1] - dx]
+        return out
+    half = image.copy()
+    half[:, :image.shape[1] // 2] = 0
+    return ([shifted(3 * k, 2 * k) for k in range(6)] + [np.zeros_like(image)] * 2
+            + [shifted(2 * k, k) for k in range(4)] + [half, image, image])
+
+
+def tracking_golden() -> dict[str, np.ndarray]:
+    """HandPipeline.track on take() of each test photo, a new pipeline per take:
+    per hand 21 x (x, y, z) frame pixels and right (1/0) ("track_out"); per frame
+    the hand count and whether the palm detector ran ("track_frames")."""
+    rows, frames = [], []
+    for name in sorted(TEST_IMAGES):
+        pipeline = HandPipeline.from_models()
+        for frame in take(cv2.imread(str(MODELS_DIR / name))):
+            detects = len(pipeline.tracked) < pipeline.num_hands  # track()'s condition
+            hands = pipeline.track(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+            rows += [[*points.ravel(), right > 0.5] for points, _, right in hands]
+            frames.append([len(hands), detects])
+    return {"track_out": np.float32(rows), "track_frames": np.float32(frames)}
+
+
 if __name__ == "__main__":
     x = golden_input()
     np.save(HERE / "normalize_in.npy", x)
@@ -118,7 +149,7 @@ if __name__ == "__main__":
     image = np.random.default_rng(0).integers(0, 256, (48, 64, 3), np.uint8)  # RGB
     np.save(HERE / "crop_in.npy", image.astype(np.float32))
     np.save(HERE / "crop_out.npy", np.stack([crop(image, r, CROP_SIZE, b) for r, b in CROP_CASES]))
-    steps = pipeline_golden()
+    steps = pipeline_golden() | tracking_golden()
     for name, array in steps.items():
         np.save(HERE / f"{name}.npy", array)
     print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops, {len(steps['palms_out'])} palms"

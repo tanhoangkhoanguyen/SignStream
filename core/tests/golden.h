@@ -22,15 +22,49 @@ inline NpyArray golden(const std::string& name) {
     return read_npy(in);
 }
 
-// make_golden.py's 20 frames: per test photo, sorted, its flips, quarter turns
-// and halves. Empty if a photo is missing (run python/get_models.py).
-inline std::vector<cv::Mat> golden_frames() {
+// The test photos, sorted as make_golden.py. Empty if one is missing (run
+// python/get_models.py).
+inline std::vector<cv::Mat> golden_photos() {
     std::vector<cv::Mat> out;
     for (const char* name : {"left_hands.jpg", "right_hands.jpg"}) {
-        const cv::Mat image = cv::imread((kModels / name).string());
-        if (image.empty()) {
+        out.push_back(cv::imread((kModels / name).string()));
+        if (out.back().empty()) {
             return {};
         }
+    }
+    return out;
+}
+
+// make_golden.py's take(): the photo moving by whole pixels, 2 black frames,
+// moving again, its left half black, then whole twice.
+inline std::vector<cv::Mat> golden_take(const cv::Mat& image) {
+    const auto shifted = [&](int dx, int dy) {
+        cv::Mat out = cv::Mat::zeros(image.size(), image.type());
+        const cv::Size size(image.cols - dx, image.rows - dy);
+        image(cv::Rect({0, 0}, size)).copyTo(out(cv::Rect({dx, dy}, size)));
+        return out;
+    };
+    std::vector<cv::Mat> out;
+    for (int k = 0; k < 6; ++k) {
+        out.push_back(shifted(3 * k, 2 * k));
+    }
+    for (int k = 0; k < 2; ++k) {
+        out.push_back(cv::Mat::zeros(image.size(), image.type()));
+    }
+    for (int k = 0; k < 4; ++k) {
+        out.push_back(shifted(2 * k, k));
+    }
+    cv::Mat half = image.clone();
+    half.colRange(0, image.cols / 2).setTo(0);
+    out.insert(out.end(), {half, image, image});
+    return out;
+}
+
+// make_golden.py's 20 frames: per test photo, its flips, quarter turns and
+// halves. Empty if a photo is missing.
+inline std::vector<cv::Mat> golden_frames() {
+    std::vector<cv::Mat> out;
+    for (const cv::Mat& image : golden_photos()) {
         const int w = image.cols, h = image.rows;
         out.push_back(image);
         for (const int flip : {1, 0}) {

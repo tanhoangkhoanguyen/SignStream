@@ -18,7 +18,8 @@ void crop(const cv::Mat& bgr, const RotatedRect& rect, int size, int border, std
     if (bgr.type() != CV_8UC3 || out.size() != static_cast<std::size_t>(size) * size * 3) {
         throw std::invalid_argument("crop: need a CV_8UC3 image and size * size * 3 floats");
     }
-    const auto degrees = static_cast<float>(rect.rotation * (180.0 / std::numbers::pi));
+    // As MediaPipe: rotation * 180.f in float, / M_PI in double.
+    const auto degrees = static_cast<float>(rect.rotation * 180.0f / std::numbers::pi);
     cv::Point2f src[4];
     cv::RotatedRect({rect.cx, rect.cy}, {rect.w, rect.h}, degrees).points(src);
     const auto s = static_cast<float>(size);

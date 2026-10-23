@@ -2,9 +2,12 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <stdexcept>
 #include <vector>
+
+#include "core/tests/golden.h"
 
 namespace signstream {
 namespace {
@@ -84,6 +87,28 @@ TEST(Slots, MoreThanTwoHandsThrows) {
     Frame frame;
     const std::vector<DetectedHand> hands = {hand(1, true), hand(2, true), hand(3, true)};
     EXPECT_THROW(assign_slots(hands, frame), std::invalid_argument);
+}
+
+// python/tests/golden: extract.assign_slots on every frame of the tracking
+// takes (0, 1 left, 1 right and 2 hands), from the same hands.
+TEST(Slots, MatchesPythonGolden) {
+    const NpyArray hands = golden("track_out.npy"), frames = golden("track_frames.npy");
+    const NpyArray expected = golden("track_slots.npy");
+    constexpr std::size_t kRow = kLandmarks * 3 + 1;  // points, right
+    std::vector<DetectedHand> detected;
+    std::size_t row = 0;
+    for (std::size_t f = 0; f < frames.shape.at(0); ++f) {
+        detected.clear();
+        for (int i = 0; i < frames.data[2 * f]; ++i, ++row) {
+            DetectedHand& h = detected.emplace_back();
+            std::copy_n(&hands.data.at(row * kRow), h.points.size(), h.points.begin());
+            h.right = hands.data[row * kRow + kRow - 1] == 1;
+        }
+        const Frame frame = assign(detected);
+        EXPECT_TRUE(std::equal(frame.begin(), frame.end(), &expected.data.at(f * kFrameFloats)))
+            << "frame " << f;
+    }
+    EXPECT_EQ(row, hands.shape.at(0));
 }
 
 }  // namespace

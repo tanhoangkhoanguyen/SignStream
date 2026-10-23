@@ -74,11 +74,14 @@ budgets; behaviour end to end is checked against MediaPipe in #53 and #24.
 
 ## Pipeline check
 
-`python/hands_onnx.py` ports MediaPipe's IMAGE-mode hand pipeline (v1.1.0
-graphs, listed in its docstring) around the two ONNX models.
+`python/hands_onnx.py` ports MediaPipe's hand pipeline (v1.1.0 graphs, listed
+in its docstring) around the two ONNX models, in IMAGE and VIDEO mode.
 `python/tests/test_hands_parity.py` runs it and MediaPipe on the two test
-photos letterboxed to 640x480: same hands, mean landmark error < 2 px per hand
-(measured 0.1 px).
+photos letterboxed to 640x480: same hands, mean landmark error < 0.5 px per
+hand (measured 0.1 px). In VIDEO mode, on a take of each photo moving, gone
+for 2 black frames, then back: same hands on every frame (measured 0.08 px),
+and the palm detector runs on 3 of 12 frames, as MediaPipe skips it while
+`num_hands` hands are tracked.
 
 One MediaPipe quirk is kept: the palm ROI's target angle is set to `90` in a
 field read as radians, so hands are turned to ~116.6° instead of 90°. Using

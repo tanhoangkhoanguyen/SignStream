@@ -27,7 +27,7 @@ Python 3.12 (pinned in `.python-version`) if it is not installed.
 ```sh
 uv venv
 uv pip install -r requirements.txt
-uv run python python/get_models.py   # MediaPipe hand model -> models/
+uv run python python/get_models.py   # MediaPipe hand model + test photos -> models/
 uv run pytest
 ```
 
@@ -60,6 +60,15 @@ Binaries land in `build\Release\`, with required DLLs copied next to them.
 ```powershell
 .\build\Release\hello_cv.exe data\sample.mp4   # prints resolution, fps, frame counts
 .\build\Release\hello_cv.exe --camera          # shows one webcam frame
+```
+
+The C++ extractor runs MediaPipe's hand models as ONNX, converted from the same
+`hand_landmarker.task` the Python extractor uses (needs TensorFlow, so it runs in
+a throwaway env; see [docs/MODELS.md](docs/MODELS.md)):
+
+```sh
+uv run --isolated --no-project --python 3.12 --with tf2onnx==1.17.0 \
+    --with tensorflow-cpu==2.21.0 --with onnxruntime==1.31.0 python python/convert_models.py
 ```
 
 ## Recording takes

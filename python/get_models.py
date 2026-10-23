@@ -1,4 +1,4 @@
-"""Download MediaPipe's hand landmarker into models/ (not versioned).
+"""Download MediaPipe's hand landmarker and its test photos into models/ (not versioned).
 
     uv run python python/get_models.py
 
@@ -17,6 +17,13 @@ HAND_LANDMARKER = MODELS_DIR / "hand_landmarker.task"
 URL = ("https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
        "hand_landmarker/float16/1/hand_landmarker.task")
 SHA256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
+# MediaPipe's own photos of real hands, for the conversion check and the
+# comparison with MediaPipe (tests/test_hands_parity.py).
+TEST_IMAGES = {
+    "right_hands.jpg": "4b5134daa4cb60465535239535f9f74c2842aba3aa5fd30bf04ef5678f93d87f",
+    "left_hands.jpg": "240c082e80128ff1ca8a83ce645e2ba4d8bc30f0967b7991cf5fa375bab489e1",
+}
+IMAGE_URL = "https://storage.googleapis.com/mediapipe-assets/"
 
 
 def sha256(path: Path) -> str:
@@ -47,6 +54,8 @@ def fetch(url: str, path: Path, expected: str) -> bool:
 def main() -> int:
     downloaded = fetch(URL, HAND_LANDMARKER, SHA256)
     print(f"{'downloaded' if downloaded else 'up to date'}: {HAND_LANDMARKER}")
+    for name, expected in TEST_IMAGES.items():
+        fetch(IMAGE_URL + name, MODELS_DIR / name, expected)
     return 0
 
 

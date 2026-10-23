@@ -61,6 +61,7 @@ Binaries land in `build\Release\`, with required DLLs copied next to them.
 .\build\Release\hello_cv.exe data\sample.mp4   # prints resolution, fps, frame counts
 .\build\Release\hello_cv.exe --camera          # shows one webcam frame
 .\build\Release\track.exe --camera 30          # tracks hands live for 30 s (needs models/)
+.\build\Release\extract.exe                    # data/manifest.csv -> data/landmarks/ shards
 ```
 
 The C++ extractor runs MediaPipe's hand models as ONNX, converted from the same

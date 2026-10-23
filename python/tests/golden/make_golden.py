@@ -1,5 +1,6 @@
 """Write golden inputs/outputs of normalize(), crop() and the hand pipeline
-(decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi, track); the C++ ports must match
+(decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi, track) and
+extract.assign_slots; the C++ ports must match
 them. Needs python/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
@@ -16,6 +17,7 @@ import numpy as np
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
+from extract import assign_slots  # noqa: E402
 from features import normalize  # noqa: E402
 from get_models import MODELS_DIR, TEST_IMAGES  # noqa: E402
 from hands_onnx import (DETECTOR_SIZE, HandPipeline, RotatedRect, crop,  # noqa: E402
@@ -130,7 +132,8 @@ def take(image: np.ndarray) -> list[np.ndarray]:
 def tracking_golden() -> dict[str, np.ndarray]:
     """HandPipeline.track on take() of each test photo, a new pipeline per take:
     per hand 21 x (x, y, z) frame pixels and right (1/0) ("track_out"); per frame
-    the hand count and whether the palm detector ran ("track_frames")."""
+    the hand count and whether the palm detector ran ("track_frames"), and the
+    hands in slots ("track_slots", (2, 21, 4) per frame, from the saved hands)."""
     rows, frames = [], []
     for name in sorted(TEST_IMAGES):
         pipeline = HandPipeline.from_models()
@@ -139,7 +142,14 @@ def tracking_golden() -> dict[str, np.ndarray]:
             hands = pipeline.track(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
             rows += [[*points.ravel(), right > 0.5] for points, _, right in hands]
             frames.append([len(hands), detects])
-    return {"track_out": np.float32(rows), "track_frames": np.float32(frames)}
+    rows, frames = np.float32(rows), np.float32(frames)
+    slots, row = [], 0
+    for count, _ in frames.astype(int):
+        hands = rows[row:row + count]
+        row += count
+        slots.append(assign_slots(hands[:, :63].reshape(-1, 21, 3),
+                                  ["Right" if r else "Left" for r in hands[:, 63]]))
+    return {"track_out": rows, "track_frames": frames, "track_slots": np.stack(slots)}
 
 
 if __name__ == "__main__":

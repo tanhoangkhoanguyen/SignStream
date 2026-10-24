@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "core/extract.h"
-#include "core/hand_tracker.h"
+#include "core/frame.h"
 #include "core/shards.h"
 #include "core/stage_times.h"
 

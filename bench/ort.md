@@ -39,3 +39,8 @@ two-hand takes and ties the result to this CPU, so it stays at the default.
 
 Re-checked with decoding on its own thread (#27): palm and landmark times did
 not get slower ([results.csv](results.csv)).
+
+`extract` now runs several takes at once instead (#28): one worker per 2
+hardware threads, 2 ORT threads per model each, ~2x faster than one take on the
+default threads ([results.csv](results.csv)). The default above still holds for
+one take at a time (`track`).

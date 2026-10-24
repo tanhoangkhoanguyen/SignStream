@@ -2,13 +2,17 @@
 
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <filesystem>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <opencv2/core.hpp>
 #include <opencv2/videoio.hpp>
+
+#include "core/prefetch_decoder.h"
 
 namespace signstream {
 namespace {
@@ -37,13 +41,16 @@ protected:
     void TearDown() override { fs::remove(path_); }
 
     // Index of each frame returned, from its gray level.
+    template <class D = Decoder>
     std::vector<int> decode(int stride) const {
-        Decoder decoder(path_, stride);
+        D decoder(path_, stride);
+        std::this_thread::sleep_for(std::chrono::milliseconds(50));  // a PrefetchDecoder fills up
         std::vector<int> frames;
         cv::Mat frame;
         while (decoder.next(frame)) {
             frames.push_back(static_cast<int>(cv::mean(frame)[0] / kStep + 0.5));
         }
+        EXPECT_FALSE(decoder.next(frame));
         return frames;
     }
 
@@ -86,6 +93,18 @@ TEST_F(DecoderTest, StaysAtTheEnd) {
 TEST_F(DecoderTest, RejectsBadInput) {
     EXPECT_THROW(Decoder(path_ + ".missing"), std::runtime_error);
     EXPECT_THROW(Decoder(path_, 0), std::invalid_argument);
+}
+
+// More frames than the queue holds: the thread must wait for the reader, not
+// overwrite unread frames, and stop when the reader leaves early.
+TEST_F(DecoderTest, PrefetchGivesTheSameFrames) {
+    static_assert(kFrames > kPrefetchFrames);
+    EXPECT_EQ(decode<PrefetchDecoder>(1), decode(1));
+    EXPECT_EQ(decode<PrefetchDecoder>(2), decode(2));
+    PrefetchDecoder early(path_, 1);
+    cv::Mat frame;
+    ASSERT_TRUE(early.next(frame));
+    EXPECT_THROW(PrefetchDecoder(path_ + ".missing", 1), std::runtime_error);
 }
 
 TEST(CameraDecoderTest, RejectsBadInput) {

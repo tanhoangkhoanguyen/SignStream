@@ -29,7 +29,7 @@ enable_testing()
 add_library(signstream_core
   core/crop.cpp core/decoder.cpp core/dedup.cpp core/extract.cpp core/hand_tracker.cpp
   core/landmark_detector.cpp core/normalize.cpp core/npy.cpp core/onnx_model.cpp
-  core/palm_detector.cpp core/roi.cpp core/shards.cpp core/slots.cpp)
+  core/palm_detector.cpp core/prefetch_decoder.cpp core/roi.cpp core/shards.cpp core/slots.cpp)
 target_include_directories(signstream_core PUBLIC ${CMAKE_SOURCE_DIR})
 target_link_libraries(signstream_core PUBLIC ${OpenCV_LIBS} onnxruntime::onnxruntime)
 

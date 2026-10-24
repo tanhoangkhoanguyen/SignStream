@@ -4,7 +4,7 @@
 
 #include <opencv2/core/mat.hpp>
 
-#include "core/decoder.h"
+#include "core/prefetch_decoder.h"
 #include "core/slots.h"
 
 namespace signstream {
@@ -12,7 +12,7 @@ namespace signstream {
 void extract_take(const std::string& path, int stride, HandTracker& tracker,
                   std::vector<float>& out, StageTimes* times) {
     auto start = times ? StageTimes::Clock::now() : StageTimes::Clock::time_point{};
-    Decoder decoder(path, stride);  // opening counts as decode
+    PrefetchDecoder decoder(path, stride);  // opening counts as decode
     tracker.reset();
     out.clear();
     cv::Mat frame;

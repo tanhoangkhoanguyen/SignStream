@@ -17,7 +17,11 @@ Ort::Session open_session(const std::filesystem::path& path) {
                                  ", built against " SIGNSTREAM_ORT_VERSION);
     }
     static Ort::Env env(ORT_LOGGING_LEVEL_WARNING, "signstream");
-    return Ort::Session(env, path.c_str(), Ort::SessionOptions());
+    Ort::SessionOptions options;
+    // No busy-waiting between runs: the waiting threads would take the cores from
+    // the other model's session and from decoding (bench/ort.md).
+    options.AddConfigEntry("session.intra_op.allow_spinning", "0");
+    return Ort::Session(env, path.c_str(), options);
 }
 
 // A float32 tensor of `shape` over `data`, which must outlive the binding.

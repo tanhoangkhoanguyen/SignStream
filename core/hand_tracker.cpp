@@ -21,7 +21,8 @@ HandTracker::HandTracker(const std::filesystem::path& models_dir)
       landmarker_(models_dir / "hand_landmarks_detector.onnx"),
       anchors_(ssd_anchors()) {}
 
-void HandTracker::track(const cv::Mat& bgr, std::vector<DetectedHand>& out) {
+void HandTracker::track(const cv::Mat& bgr, std::vector<DetectedHand>& out, StageTimes* times) {
+    auto start = times ? StageTimes::Clock::now() : StageTimes::Clock::time_point{};
     rois_ = tracked_;
     if (rois_.size() < kNumHands) {
         ++detector_runs_;
@@ -38,6 +39,9 @@ void HandTracker::track(const cv::Mat& bgr, std::vector<DetectedHand>& out) {
             }
         }
         rois_.resize(std::min(rois_.size(), kNumHands));
+        if (times) {
+            start = times->add(StageTimes::kPalm, start);
+        }
     }
     out.clear();
     for (const RotatedRect& roi : rois_) {
@@ -49,6 +53,9 @@ void HandTracker::track(const cv::Mat& bgr, std::vector<DetectedHand>& out) {
     tracked_.clear();
     for (const DetectedHand& hand : out) {
         tracked_.push_back(landmarks_roi(hand.points));
+    }
+    if (times) {
+        times->add(StageTimes::kLandmark, start);
     }
 }
 

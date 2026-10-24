@@ -1,8 +1,9 @@
 // Extracts every manifest take to raw-pixel landmark shards (docs/FORMAT.md),
 // one take at a time (#25). Takes already in the output index are skipped, so
 // a stopped run resumes. Manifest paths are relative to the repo root.
+// --profile prints the time per stage (#26).
 //
-//   extract [--manifest data/manifest.csv] [--out data/landmarks] [--stride 1]
+//   extract [--manifest data/manifest.csv] [--out data/landmarks] [--stride 1] [--profile]
 
 #include <cstdio>
 #include <exception>
@@ -17,6 +18,7 @@
 #include "core/extract.h"
 #include "core/hand_tracker.h"
 #include "core/shards.h"
+#include "core/stage_times.h"
 
 namespace fs = std::filesystem;
 
@@ -55,6 +57,21 @@ std::vector<std::pair<std::string, std::string>> read_manifest(const fs::path& c
     return takes;
 }
 
+void print_profile(const signstream::StageTimes& times, std::size_t frames) {
+    using signstream::StageTimes;
+    constexpr const char* kNames[StageTimes::kStageCount] = {"decode", "palm", "landmark", "write"};
+    double total = 0;
+    for (int s = 0; s < StageTimes::kStageCount; ++s) {
+        total += times.seconds(static_cast<StageTimes::Stage>(s));
+    }
+    std::printf("%-9s %8s %6s %9s\n", "stage", "seconds", "share", "ms/frame");
+    for (int s = 0; s < StageTimes::kStageCount; ++s) {
+        const double sec = times.seconds(static_cast<StageTimes::Stage>(s));
+        std::printf("%-9s %8.2f %5.1f%% %9.3f\n", kNames[s], sec, 100 * sec / total,
+                    1000 * sec / static_cast<double>(frames));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -62,17 +79,22 @@ int main(int argc, char** argv) {
     const fs::path root = SIGNSTREAM_SOURCE_DIR;
     fs::path manifest = root / "data" / "manifest.csv", out = root / "data" / "landmarks";
     int stride = 1;
+    bool profile = false;
     try {
-        for (int i = 1; i < argc; i += 2) {
+        for (int i = 1; i < argc; ++i) {
             const std::string flag = argv[i];
-            if (i + 1 < argc && flag == "--manifest") {
-                manifest = argv[i + 1];
-            } else if (i + 1 < argc && flag == "--out") {
-                out = argv[i + 1];
-            } else if (i + 1 < argc && flag == "--stride") {
-                stride = std::stoi(argv[i + 1]);
+            const bool value = i + 1 < argc;
+            if (flag == "--profile") {
+                profile = true;
+            } else if (value && flag == "--manifest") {
+                manifest = argv[++i];
+            } else if (value && flag == "--out") {
+                out = argv[++i];
+            } else if (value && flag == "--stride") {
+                stride = std::stoi(argv[++i]);
             } else {
-                std::fprintf(stderr, "usage: extract [--manifest csv] [--out dir] [--stride n]\n");
+                std::fprintf(stderr,
+                             "usage: extract [--manifest csv] [--out dir] [--stride n] [--profile]\n");
                 return 2;
             }
         }
@@ -80,18 +102,27 @@ int main(int argc, char** argv) {
         HandTracker tracker(root / "models");
         ShardWriter writer(out);
         std::vector<float> frames;  // reused across takes
-        std::size_t done = 0;
+        StageTimes times;
+        std::size_t done = 0, total_frames = 0;
         for (const auto& [take_id, path] : takes) {
             if (writer.contains(take_id)) {
                 continue;
             }
-            extract_take((root / path).string(), stride, tracker, frames);
+            extract_take((root / path).string(), stride, tracker, frames, profile ? &times : nullptr);
+            const StageTimes::Clock::time_point start = StageTimes::Clock::now();
             writer.add(take_id, frames);
+            times.add(StageTimes::kWrite, start);
+            total_frames += frames.size() / kFrameFloats;
             std::printf("[%zu/%zu] %s\n", ++done, takes.size(), take_id.c_str());
         }
+        const StageTimes::Clock::time_point start = StageTimes::Clock::now();
         writer.close();
+        times.add(StageTimes::kWrite, start);
         std::printf("extracted %zu takes, %zu already in %s\n", done, takes.size() - done,
                     out.string().c_str());
+        if (profile && total_frames > 0) {
+            print_profile(times, total_frames);
+        }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;

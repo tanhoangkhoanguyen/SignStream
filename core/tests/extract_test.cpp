@@ -71,9 +71,13 @@ TEST(ExtractTake, KeepsEveryStrideFrame) {
     HandTracker tracker(kModels);
     std::vector<float> frames;
     const std::string path = write_take(photos[0], "extract_stride");
-    extract_take(path, 4, tracker, frames);
+    StageTimes times;
+    extract_take(path, 4, tracker, frames, &times);
     fs::remove(path);
     EXPECT_EQ(frames.size(), 4 * kFrameFloats);  // frames 0, 4, 8, 12 of 15
+    for (const StageTimes::Stage s : {StageTimes::kDecode, StageTimes::kPalm, StageTimes::kLandmark}) {
+        EXPECT_GT(times.seconds(s), 0) << "stage " << s;  // --profile sees every stage
+    }
 }
 
 }  // namespace

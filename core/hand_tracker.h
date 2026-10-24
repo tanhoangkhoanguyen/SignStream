@@ -10,6 +10,7 @@
 #include "core/landmark_detector.h"
 #include "core/palm_detector.h"
 #include "core/slots.h"
+#include "core/stage_times.h"
 
 namespace signstream {
 
@@ -29,7 +30,8 @@ public:
     explicit HandTracker(const std::filesystem::path& models_dir);
 
     // Next frame of a take (BGR): its hands, duplicates dropped, into out (replaced).
-    void track(const cv::Mat& bgr, std::vector<DetectedHand>& out);
+    // If times is given, adds the palm and landmark stages' time to it.
+    void track(const cv::Mat& bgr, std::vector<DetectedHand>& out, StageTimes* times = nullptr);
 
     // Forget the tracked hands, before a new take.
     void reset() { tracked_.clear(); }

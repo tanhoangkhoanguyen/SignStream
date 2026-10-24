@@ -37,4 +37,5 @@ one-hand takes: the spinning ORT threads starve FFmpeg.
 within noise of the best tried config in both. A fixed thread count wins only on
 two-hand takes and ties the result to this CPU, so it stays at the default.
 
-Next: decode threads (#27) add to the same cores; re-check this table then.
+Re-checked with decoding on its own thread (#27): palm and landmark times did
+not get slower ([results.csv](results.csv)).

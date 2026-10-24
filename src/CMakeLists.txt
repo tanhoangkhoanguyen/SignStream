@@ -1,6 +1,6 @@
 # Shared by the extractor and the realtime app (see docs/FORMAT.md).
 add_library(signstream_core
-  io/decoder.cpp io/npy.cpp io/prefetch_decoder.cpp io/shards.cpp
+  io/decoder.cpp io/latest_frame.cpp io/npy.cpp io/prefetch_decoder.cpp io/shards.cpp
   vision/crop.cpp vision/dedup.cpp vision/hand_tracker.cpp vision/landmark_detector.cpp
   vision/onnx_model.cpp vision/palm_detector.cpp vision/roi.cpp vision/slots.cpp
   pipeline/extract.cpp pipeline/normalize.cpp)

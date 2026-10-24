@@ -1,6 +1,6 @@
 // Extracts every manifest take to raw-pixel landmark shards (docs/FORMAT.md),
-// one take at a time (#25). Takes already in the output index are skipped, so
-// a stopped run resumes. Manifest paths are relative to the repo root.
+// several takes at once (#28). Takes already in the output index are skipped,
+// so a stopped run resumes. Manifest paths are relative to the repo root.
 // --profile prints the time per stage (#26).
 //
 //   extract [--manifest data/manifest.csv] [--out data/landmarks] [--stride 1] [--profile]
@@ -12,7 +12,6 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
 #include "core/extract.h"
@@ -24,8 +23,8 @@ namespace fs = std::filesystem;
 
 namespace {
 
-// (take_id, path) per manifest row. build_manifest.py writes no quoted fields.
-std::vector<std::pair<std::string, std::string>> read_manifest(const fs::path& csv) {
+// The manifest's takes. build_manifest.py writes no quoted fields.
+std::vector<signstream::Take> read_manifest(const fs::path& csv) {
     std::ifstream in(csv);
     if (!in) {
         throw std::runtime_error("cannot read manifest " + csv.string());
@@ -50,9 +49,9 @@ std::vector<std::pair<std::string, std::string>> read_manifest(const fs::path& c
         throw std::runtime_error("manifest has no " + name + " column");
     };
     const std::size_t id = column("take_id"), path = column("path");
-    std::vector<std::pair<std::string, std::string>> takes;
+    std::vector<signstream::Take> takes;
     for (std::size_t r = 1; r < rows.size(); ++r) {
-        takes.emplace_back(rows[r].at(id), rows[r].at(path));
+        takes.push_back({rows[r].at(id), rows[r].at(path)});
     }
     return takes;
 }
@@ -99,22 +98,23 @@ int main(int argc, char** argv) {
             }
         }
         const auto takes = read_manifest(manifest);
-        HandTracker tracker(root / "models");
         ShardWriter writer(out);
-        std::vector<float> frames;  // reused across takes
+        std::vector<Take> todo;
+        for (const Take& take : takes) {
+            if (!writer.contains(take.id)) {
+                todo.push_back({take.id, (root / take.path).string()});
+            }
+        }
         StageTimes times;
         std::size_t done = 0, total_frames = 0;
-        for (const auto& [take_id, path] : takes) {
-            if (writer.contains(take_id)) {
-                continue;
-            }
-            extract_take((root / path).string(), stride, tracker, frames, profile ? &times : nullptr);
+        const auto write = [&](const Take& take, const std::vector<float>& frames) {
             const StageTimes::Clock::time_point start = StageTimes::Clock::now();
-            writer.add(take_id, frames);
+            writer.add(take.id, frames);
             times.add(StageTimes::kWrite, start);
             total_frames += frames.size() / kFrameFloats;
-            std::printf("[%zu/%zu] %s\n", ++done, takes.size(), take_id.c_str());
-        }
+            std::printf("[%zu/%zu] %s\n", ++done, todo.size(), take.id.c_str());
+        };
+        extract_takes(todo, stride, root / "models", write, profile ? &times : nullptr);
         const StageTimes::Clock::time_point start = StageTimes::Clock::now();
         writer.close();
         times.add(StageTimes::kWrite, start);

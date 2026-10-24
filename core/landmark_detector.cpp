@@ -6,7 +6,8 @@
 
 namespace signstream {
 
-LandmarkDetector::LandmarkDetector(const std::filesystem::path& model) : model_(model) {
+LandmarkDetector::LandmarkDetector(const std::filesystem::path& model, int threads)
+    : model_(model, threads) {
     if (model_.input().size() != kLandmarkSize * kLandmarkSize * 3 || model_.output_count() != 4 ||
         model_.output(0).size() != kLandmarks * 3) {
         throw std::runtime_error("not the hand landmark model: " + model.string());

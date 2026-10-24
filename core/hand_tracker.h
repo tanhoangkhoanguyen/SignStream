@@ -26,8 +26,9 @@ inline constexpr float kMinTracking = 0.5f;   // IoU above which a palm is a tra
 class HandTracker {
 public:
     // models_dir holds hand_detector.onnx and hand_landmarks_detector.onnx.
-    // Throws as PalmDetector and LandmarkDetector.
-    explicit HandTracker(const std::filesystem::path& models_dir);
+    // threads: ORT intra-op threads per model, 0 = ORT's default. Throws as
+    // PalmDetector and LandmarkDetector.
+    explicit HandTracker(const std::filesystem::path& models_dir, int threads = 0);
 
     // Next frame of a take (BGR): its hands, duplicates dropped, into out (replaced).
     // If times is given, adds the palm and landmark stages' time to it.

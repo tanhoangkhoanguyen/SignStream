@@ -16,8 +16,8 @@ class OnnxModel {
 public:
     // Throws std::runtime_error if the loaded onnxruntime DLL is not the
     // version built against, or a tensor is not static float32; Ort::Exception
-    // if the model cannot be loaded.
-    explicit OnnxModel(const std::filesystem::path& path);
+    // if the model cannot be loaded. threads: intra-op threads, 0 = ORT's default.
+    explicit OnnxModel(const std::filesystem::path& path, int threads = 0);
 
     std::span<float> input() { return input_; }
     void run();

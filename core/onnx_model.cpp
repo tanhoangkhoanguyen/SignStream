@@ -9,7 +9,7 @@
 namespace signstream {
 namespace {
 
-Ort::Session open_session(const std::filesystem::path& path) {
+Ort::Session open_session(const std::filesystem::path& path, int threads) {
     // Windows ships an older onnxruntime.dll in System32; check before any Ort call.
     const char* loaded = OrtGetApiBase()->GetVersionString();
     if (std::strcmp(loaded, SIGNSTREAM_ORT_VERSION) != 0) {
@@ -21,6 +21,7 @@ Ort::Session open_session(const std::filesystem::path& path) {
     // No busy-waiting between runs: the waiting threads would take the cores from
     // the other model's session and from decoding (bench/ort.md).
     options.AddConfigEntry("session.intra_op.allow_spinning", "0");
+    options.SetIntraOpNumThreads(threads);
     return Ort::Session(env, path.c_str(), options);
 }
 
@@ -39,8 +40,8 @@ Ort::Value bind_buffer(const Ort::TypeInfo& info, std::vector<float>& data) {
 
 }  // namespace
 
-OnnxModel::OnnxModel(const std::filesystem::path& path)
-    : session_(open_session(path)), binding_(session_), outputs_(session_.GetOutputCount()) {
+OnnxModel::OnnxModel(const std::filesystem::path& path, int threads)
+    : session_(open_session(path, threads)), binding_(session_), outputs_(session_.GetOutputCount()) {
     if (session_.GetInputCount() != 1) {
         throw std::runtime_error("model must have one input");
     }

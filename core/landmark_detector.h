@@ -15,9 +15,9 @@ inline constexpr int kLandmarkSize = 224;  // input side (docs/MODELS.md)
 // MediaPipe's hand landmark model on a hand ROI (python/hands_onnx.py, hand_landmarks).
 class LandmarkDetector {
 public:
-    // Throws as OnnxModel, or std::runtime_error unless the model takes a
-    // 224x224x3 crop and gives 21 landmarks first.
-    explicit LandmarkDetector(const std::filesystem::path& model);
+    // threads as OnnxModel. Throws as OnnxModel, or std::runtime_error unless
+    // the model takes a 224x224x3 crop and gives 21 landmarks first.
+    explicit LandmarkDetector(const std::filesystem::path& model, int threads = 0);
 
     // Crops roi from the BGR frame and runs the model: 21 landmarks in frame
     // pixels into out.points (z scaled like x, docs/FORMAT.md), out.right =

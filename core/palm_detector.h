@@ -52,8 +52,9 @@ void weighted_nms(std::vector<Palm>& palms, std::size_t max_palms);
 // MediaPipe's palm detector on whole frames (python/hands_onnx.py, palm_rois).
 class PalmDetector {
 public:
-    // Throws as OnnxModel, or std::runtime_error if the model's input is not 192x192x3.
-    explicit PalmDetector(const std::filesystem::path& model);
+    // threads as OnnxModel. Throws as OnnxModel, or std::runtime_error if the
+    // model's input is not 192x192x3.
+    explicit PalmDetector(const std::filesystem::path& model, int threads = 0);
 
     // BGR frame letterboxed into the model input, then run. Returns the
     // letterbox, which maps the outputs back to the frame.

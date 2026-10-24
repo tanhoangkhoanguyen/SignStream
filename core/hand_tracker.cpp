@@ -16,9 +16,9 @@ std::array<float, 4> bounds_box(const RotatedRect& r) {
 
 }  // namespace
 
-HandTracker::HandTracker(const std::filesystem::path& models_dir)
-    : detector_(models_dir / "hand_detector.onnx"),
-      landmarker_(models_dir / "hand_landmarks_detector.onnx"),
+HandTracker::HandTracker(const std::filesystem::path& models_dir, int threads)
+    : detector_(models_dir / "hand_detector.onnx", threads),
+      landmarker_(models_dir / "hand_landmarks_detector.onnx", threads),
       anchors_(ssd_anchors()) {}
 
 void HandTracker::track(const cv::Mat& bgr, std::vector<DetectedHand>& out, StageTimes* times) {

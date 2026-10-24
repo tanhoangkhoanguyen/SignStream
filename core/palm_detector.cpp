@@ -126,7 +126,8 @@ void weighted_nms(std::vector<Palm>& palms, std::size_t max_palms) {
     palms.erase(first, palms.end());
 }
 
-PalmDetector::PalmDetector(const std::filesystem::path& model) : model_(model) {
+PalmDetector::PalmDetector(const std::filesystem::path& model, int threads)
+    : model_(model, threads) {
     if (model_.input().size() != kDetectorSize * kDetectorSize * 3 || model_.output_count() != 2) {
         throw std::runtime_error("not the palm detector: " + model.string());
     }

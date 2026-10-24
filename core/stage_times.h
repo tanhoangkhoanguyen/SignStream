@@ -19,6 +19,12 @@ public:
     }
     double seconds(Stage s) const { return seconds_[s]; }
 
+    void merge(const StageTimes& other) {
+        for (int s = 0; s < kStageCount; ++s) {
+            seconds_[s] += other.seconds_[s];
+        }
+    }
+
 private:
     std::array<double, kStageCount> seconds_{};
 };

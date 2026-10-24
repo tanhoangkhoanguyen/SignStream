@@ -7,9 +7,9 @@ import numpy as np
 import pytest
 from mediapipe.tasks.python.vision import HandLandmarksConnections
 
-from clean import EXPORTED, image_path
-from shards import ShardWriter
-from viz import HAND_CONNECTIONS, SLOT_COLORS, draw_hands, export_all, export_take
+from signstream.data.clean import EXPORTED, image_path
+from signstream.etl.shards import ShardWriter
+from signstream.viz import HAND_CONNECTIONS, SLOT_COLORS, draw_hands, export_all, export_take
 
 
 def frame_with(slots):

@@ -14,10 +14,10 @@
 #include <string>
 #include <vector>
 
-#include "core/extract.h"
-#include "core/frame.h"
-#include "core/shards.h"
-#include "core/stage_times.h"
+#include "signstream/pipeline/extract.h"
+#include "signstream/frame.h"
+#include "signstream/io/shards.h"
+#include "signstream/stage_times.h"
 
 namespace fs = std::filesystem;
 

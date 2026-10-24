@@ -32,7 +32,7 @@ one-hand takes: the spinning ORT threads starve FFmpeg.
 
 ## Choice
 
-**No spinning, ORT's default thread count**, fixed in `core/onnx_model.cpp`:
+**No spinning, ORT's default thread count**, fixed in `src/vision/onnx_model.cpp`:
 1.5x faster on two-hand takes and ~3x on one-hand takes than ORT's default, and
 within noise of the best tried config in both. A fixed thread count wins only on
 two-hand takes and ties the result to this CPU, so it stays at the default.

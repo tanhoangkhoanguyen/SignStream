@@ -15,7 +15,8 @@ import onnxruntime as ort
 import pytest
 from onnx import TensorProto, helper, numpy_helper
 
-ROOT = Path(__file__).resolve().parents[2]
+from signstream.paths import ROOT
+
 EXE = Path(os.environ.get("HELLO_ORT", ROOT / "build" / "Release" / "hello_ort.exe"))
 
 pytestmark = pytest.mark.skipif(not EXE.exists(), reason=f"{EXE} not built")

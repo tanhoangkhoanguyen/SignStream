@@ -1,0 +1,12 @@
+issue,date,config,takes,frames,runs,wall_s,decode_ms_per_frame,palm_ms_per_frame,landmark_ms_per_frame,peak_ram_mb,setup
+27,2026-10-24,decode on the inference thread,10,900,6,17.47,0.64,5.91,12.21,172,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+27,2026-10-24,decode prefetched on a thread,10,900,6,16.46,0.16,5.84,11.92,175,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+27,2026-10-24,decode on the inference thread,30,2700,1,61.75,0.75,6.55,15.43,172,peak RAM check over a longer run
+27,2026-10-24,decode prefetched on a thread,30,2700,1,48.97,0.15,6.69,11.14,176,peak RAM check over a longer run
+28,2026-10-24,1 worker x ORT default threads,24,2160,3,42.82,,,,175,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+28,2026-10-24,4 workers x 2 ORT threads,24,2160,3,24.32,,,,384,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+28,2026-10-24,6 workers x 1 ORT thread,24,2160,3,24.51,,,,525,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+28,2026-10-24,6 workers x 2 ORT threads (chosen),24,2160,3,21.80,,,,528,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+28,2026-10-24,8 workers x 1 ORT thread,24,2160,3,22.35,,,,666,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+28,2026-10-24,10 workers x 1 ORT thread,24,2160,3,23.77,,,,808,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
+28,2026-10-24,6 workers x 2 ORT threads (chosen),16,1440,2,16.07,,,,524,peak RAM check over a shorter run

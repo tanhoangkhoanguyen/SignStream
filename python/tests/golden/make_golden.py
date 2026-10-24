@@ -1,28 +1,28 @@
 """Write golden inputs/outputs of normalize(), crop() and the hand pipeline
 (decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi, track) and
 extract.assign_slots; the C++ ports must match
-them. Needs python/get_models.py and convert_models.py.
+them. Needs python/signstream/hands/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
 
 Re-run only when one of them changes; commit the .npy files.
 """
 
-import sys
 from dataclasses import astuple
 from pathlib import Path
 
 import cv2
 import numpy as np
 
+from signstream.etl.extract import assign_slots
+from signstream.etl.features import normalize
+from signstream.hands.get_models import MODELS_DIR, TEST_IMAGES
+from signstream.hands.hands_onnx import (
+    DETECTOR_SIZE, HandPipeline, RotatedRect, crop, decode_palms, hand_landmarks, landmarks_roi,
+    letterbox, palm_roi, to_image, weighted_nms,
+)
+
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1]))  # python/, for `features`
-from extract import assign_slots  # noqa: E402
-from features import normalize  # noqa: E402
-from get_models import MODELS_DIR, TEST_IMAGES  # noqa: E402
-from hands_onnx import (DETECTOR_SIZE, HandPipeline, RotatedRect, crop,  # noqa: E402
-                        decode_palms, hand_landmarks, landmarks_roi, letterbox, palm_roi,
-                        to_image, weighted_nms)
 
 CROP_SIZE = 32
 # Detector letterbox; a rotated ROI partly outside the image (landmark model).

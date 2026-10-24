@@ -9,15 +9,18 @@ code on webcam frames, so training and serving share one preprocessing path.
 
 ## Layout
 
-| Path      | Contents                                 |
-|-----------|------------------------------------------|
-| `core/`   | Shared C++ library (normalize, inference) |
-| `apps/`   | C++ executables (extract, realtime)      |
-| `python/` | Baseline ETL and training                |
-| `bench/`  | Benchmark scripts and results            |
-| `data/`   | Local datasets (not versioned)           |
-| `models/` | Local ONNX models (not versioned)        |
-| `docs/`   | Specs shared by Python and C++           |
+| Path                             | Contents                                          |
+|----------------------------------|---------------------------------------------------|
+| `include/signstream/`, `src/`    | C++ library: `io/` (video, shards), `vision/` (hand models, tracking), `pipeline/` (extract, normalize) |
+| `tests/`                         | C++ unit tests, same folders as `src/`            |
+| `apps/`                          | C++ executables (extract, track, later realtime)  |
+| `tools/`                         | C++ setup checks (hello_cv, hello_ort)            |
+| `python/signstream/`             | Python package: `data/` (record, manifest), `hands/` (models, ONNX pipeline), `etl/` (extract, features), `train/` |
+| `python/tests/`                  | Python tests, same folders as the package; `golden/` holds C++ parity data |
+| `bench/`                         | Benchmark results                                 |
+| `data/`                          | Local datasets (not versioned)                    |
+| `models/`                        | Local ONNX models (not versioned)                 |
+| `docs/`                          | Specs shared by Python and C++                    |
 
 ## Python setup
 
@@ -26,13 +29,13 @@ Python 3.12 (pinned in `.python-version`) if it is not installed.
 
 ```sh
 uv venv
-uv pip install -r requirements.txt
-uv run python python/get_models.py   # MediaPipe hand model + test photos -> models/
+uv pip install -r requirements.txt -e .   # pinned deps + the signstream package (editable)
+uv run python -m signstream.hands.get_models   # MediaPipe hand model + test photos -> models/
 uv run pytest
 ```
 
-Run Python through `uv run` so the project `.venv` is used, not whatever `python`
-is first on `PATH`.
+Run Python through `uv run` from the repo root so the project `.venv` is used,
+not whatever `python` is first on `PATH`. Modules run as `python -m signstream...`.
 
 On Windows, if `torch.onnx.export` crashes with `UnicodeEncodeError`, set
 `PYTHONUTF8=1`.
@@ -61,6 +64,7 @@ Binaries land in `build\Release\`, with required DLLs copied next to them.
 .\build\Release\hello_cv.exe data\sample.mp4   # prints resolution, fps, frame counts
 .\build\Release\hello_cv.exe --camera          # shows one webcam frame
 .\build\Release\track.exe --camera 30          # tracks hands live for 30 s (needs models/)
+.\build\Release\extract.exe                    # data/manifest.csv -> data/landmarks/ shards
 ```
 
 The C++ extractor runs MediaPipe's hand models as ONNX, converted from the same
@@ -68,8 +72,8 @@ The C++ extractor runs MediaPipe's hand models as ONNX, converted from the same
 a throwaway env; see [docs/MODELS.md](docs/MODELS.md)):
 
 ```sh
-uv run --isolated --no-project --python 3.12 --with tf2onnx==1.17.0 \
-    --with tensorflow-cpu==2.21.0 --with onnxruntime==1.31.0 python python/convert_models.py
+uv run --isolated --no-project --directory python --python 3.12 --with tf2onnx==1.17.0 \
+    --with tensorflow-cpu==2.21.0 --with onnxruntime==1.31.0 python -m signstream.hands.convert_models
 ```
 
 ## Recording takes
@@ -77,7 +81,7 @@ uv run --isolated --no-project --python 3.12 --with tf2onnx==1.17.0 \
 Follow [data/PROTOCOL.md](data/PROTOCOL.md). One label per run:
 
 ```sh
-uv run python python/record.py --label nue --session s1 --seconds N
+uv run python -m signstream.data.record --label nue --session s1 --seconds N
 ```
 
 | Key       | Action                                           |

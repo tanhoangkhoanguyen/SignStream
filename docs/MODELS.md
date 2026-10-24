@@ -2,7 +2,7 @@
 
 The C++ extractor runs MediaPipe's two hand models with ONNX Runtime. They are
 converted from the same `models/hand_landmarker.task` (float16 v1, sha256-pinned
-in `python/get_models.py`) that the Python extractor uses, so both run the same
+in `python/signstream/hands/get_models.py`) that the Python extractor uses, so both run the same
 weights. Neither file is versioned.
 
 | File | Source in the `.task` |
@@ -10,7 +10,7 @@ weights. Neither file is versioned.
 | `models/hand_detector.onnx` | `hand_detector.tflite` (palm detector) |
 | `models/hand_landmarks_detector.onnx` | `hand_landmarks_detector.tflite` |
 
-Convert with `python/convert_models.py` (command in the README): tf2onnx 1.17.0,
+Convert with `python/signstream/hands/convert_models.py` (command in the README): tf2onnx 1.17.0,
 TensorFlow 2.21.0, opset 17.
 
 ## Inputs
@@ -31,7 +31,7 @@ Both models take one image: `input_1`, float32, NHWC, batch 1, **RGB in [0, 1]**
 | `Identity_1` | `[1, 2016, 1]` | Per anchor: score logit (ranges -19.5 to 2.9 on the check inputs) |
 
 Anchor generation and decoding (box layout, scale, sigmoid) are not in the
-model; `python/hands_onnx.py` ports them with the rest of the pipeline.
+model; `python/signstream/hands/hands_onnx.py` ports them with the rest of the pipeline.
 
 ## Landmark model outputs
 
@@ -74,7 +74,7 @@ budgets; behaviour end to end is checked against MediaPipe in #53 and #24.
 
 ## Pipeline check
 
-`python/hands_onnx.py` ports MediaPipe's hand pipeline (v1.1.0 graphs, listed
+`python/signstream/hands/hands_onnx.py` ports MediaPipe's hand pipeline (v1.1.0 graphs, listed
 in its docstring) around the two ONNX models, in IMAGE and VIDEO mode.
 `python/tests/test_hands_parity.py` runs it and MediaPipe on the two test
 photos letterboxed to 640x480: same hands, mean landmark error < 0.5 px per

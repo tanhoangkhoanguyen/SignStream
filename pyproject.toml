@@ -1,0 +1,18 @@
+# Makes python/signstream installable (uv pip install -e .), so its modules run
+# as `python -m signstream...` from anywhere. Pinned dependencies stay in
+# requirements.txt.
+[project]
+name = "signstream"
+version = "0.1.0"
+requires-python = "==3.12.*"
+
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["signstream*"]
+
+[tool.uv]
+managed = false  # environment comes from requirements.txt: uv run must not sync it

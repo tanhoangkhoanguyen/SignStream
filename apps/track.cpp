@@ -12,8 +12,8 @@
 #include <string>
 #include <vector>
 
-#include "core/decoder.h"
-#include "core/hand_tracker.h"
+#include "signstream/io/decoder.h"
+#include "signstream/vision/hand_tracker.h"
 
 int main(int argc, char** argv) {
     using namespace signstream;

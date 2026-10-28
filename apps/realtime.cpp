@@ -1,5 +1,6 @@
 // Live sign recognition (P6): camera frames on their own thread, newest only
 // (#32) -> hand features (#33) -> overlay (#35). The classifier comes with #34.
+// Each frame's stage timestamps go to data/latency/<UTC time>.csv on exit (#36).
 //
 //   realtime [camera index | video]     q or Esc quits
 
@@ -8,6 +9,7 @@
 #include <cstdio>
 #include <exception>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <string>
 
@@ -15,6 +17,7 @@
 
 #include "signstream/io/latest_frame.h"
 #include "signstream/pipeline/frame_features.h"
+#include "signstream/pipeline/latency_log.h"
 #include "signstream/ui/overlay.h"
 
 int main(int argc, char** argv) {
@@ -32,7 +35,10 @@ int main(int argc, char** argv) {
         } else {
             source.emplace(arg);
         }
-        FrameFeatures features(std::filesystem::path(SIGNSTREAM_SOURCE_DIR) / "models");
+        const std::filesystem::path root = SIGNSTREAM_SOURCE_DIR;
+        FrameFeatures features(root / "models");
+        LatencyLog log;
+        LatencyLog::Frame stamps;
         std::array<float, kFeatures> input;
         cv::Mat frame;
         Clock::time_point captured, last{};
@@ -41,9 +47,10 @@ int main(int argc, char** argv) {
         std::string status;
         std::size_t shown = 0;
         while (source->next(frame, captured)) {
+            stamps[LatencyLog::kCaptured] = captured;
             const std::size_t hands = features.run(frame, input);
+            const Clock::time_point now = stamps[LatencyLog::kFeatures] = Clock::now();
             draw_hands(frame, features.raw());
-            const Clock::time_point now = Clock::now();
             if (last != Clock::time_point{}) {
                 const double rate = 1 / std::chrono::duration<double>(now - last).count();
                 fps = fps == 0 ? rate : 0.9 * fps + 0.1 * rate;
@@ -55,12 +62,20 @@ int main(int argc, char** argv) {
             draw_status(frame, status);
             cv::imshow("SignStream", frame);
             ++shown;
-            const int key = cv::waitKey(1);
+            const int key = cv::waitKey(1);  // draws the window
+            stamps[LatencyLog::kDisplayed] = Clock::now();
+            log.add(stamps);
             if (key == 'q' || key == 27) {
                 break;
             }
         }
-        std::printf("frames shown: %zu, dropped: %zu\n", shown, source->dropped());
+        const std::filesystem::path csv =
+            root / "data" / "latency" /
+            std::format("{:%Y%m%d-%H%M%S}.csv",
+                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+        log.write(csv);
+        std::printf("frames shown: %zu, dropped: %zu\nlatency: %s\n", shown, source->dropped(),
+                    csv.string().c_str());
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;

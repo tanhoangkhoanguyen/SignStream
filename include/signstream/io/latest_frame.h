@@ -15,7 +15,8 @@ namespace signstream {
 
 // A Decoder (usually a camera) read on its own thread into a one-frame slot: a
 // newer frame replaces an unread one, so the reader always gets the newest and
-// latency stays bounded however slow it is (#32).
+// latency stays bounded however slow it is (#32). A file plays at its frame
+// rate, so a recorded take stands in for the camera (#33).
 class LatestFrame {
 public:
     using Clock = std::chrono::steady_clock;

@@ -15,7 +15,7 @@ code on webcam frames, so training and serving share one preprocessing path.
 | `tests/`                         | C++ unit tests, same folders as `src/`            |
 | `apps/`                          | C++ executables (extract, track, later realtime)  |
 | `tools/`                         | C++ setup checks (hello_cv, hello_ort)            |
-| `python/signstream/`             | Python package: `data/` (record, manifest), `hands/` (models, ONNX pipeline), `etl/` (extract, features), `train/` |
+| `python/signstream/`             | Python package: `data/` (record, manifest), `hands/` (models, ONNX pipeline), `etl/` (extract, features), `train/`, `bench/` (latency stats) |
 | `python/tests/`                  | Python tests, same folders as the package; `golden/` holds C++ parity data |
 | `bench/`                         | Benchmark results                                 |
 | `data/`                          | Local datasets (not versioned)                    |
@@ -65,6 +65,8 @@ Binaries land in `build\Release\`, with required DLLs copied next to them.
 .\build\Release\hello_cv.exe --camera          # shows one webcam frame
 .\build\Release\track.exe --camera 30          # tracks hands live for 30 s (needs models/)
 .\build\Release\extract.exe                    # data/manifest.csv -> data/landmarks/ shards
+.\build\Release\realtime.exe                   # live overlay (webcam 0, or a video path); q quits
+uv run python -m signstream.bench.latency data\latency\<time>.csv   # p50/p99 per stage of that run
 ```
 
 The C++ extractor runs MediaPipe's hand models as ONNX, converted from the same

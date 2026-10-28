@@ -27,6 +27,9 @@ public:
     // and landmark stages' time to it.
     std::size_t run(const cv::Mat& bgr, std::span<float, kFeatures> out, StageTimes* times = nullptr);
 
+    // The last frame's hands in slots, before normalizing (frame pixels).
+    std::span<const float, kFrameFloats> raw() const { return raw_; }
+
 private:
     HandTracker tracker_;
     std::vector<DetectedHand> hands_;      // per-frame buffers, reused

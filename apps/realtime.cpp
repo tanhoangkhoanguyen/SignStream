@@ -62,7 +62,9 @@ int main(int argc, char** argv) {
             draw_status(frame, status);
             cv::imshow("SignStream", frame);
             ++shown;
-            const int key = cv::waitKey(1);  // draws the window
+            // Draws the window without waiting: waitKey(1) sleeps until a Windows
+            // timer tick, ~10 ms per frame (bench/realtime.md).
+            const int key = cv::pollKey();
             stamps[LatencyLog::kDisplayed] = Clock::now();
             log.add(stamps);
             if (key == 'q' || key == 27) {

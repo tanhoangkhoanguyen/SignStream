@@ -2,7 +2,8 @@ add_executable(core_tests
   io/decoder_test.cpp io/latest_frame_test.cpp io/npy_test.cpp io/shards_test.cpp
   vision/crop_test.cpp vision/dedup_test.cpp vision/hand_tracker_test.cpp
   vision/landmark_detector_test.cpp vision/onnx_model_test.cpp vision/palm_detector_test.cpp
-  vision/pose_detector_test.cpp vision/roi_test.cpp vision/slots_test.cpp
+  vision/person_tracker_test.cpp vision/pose_detector_test.cpp vision/roi_test.cpp
+  vision/slots_test.cpp
   pipeline/extract_test.cpp pipeline/frame_features_test.cpp pipeline/latency_log_test.cpp
   pipeline/normalize_test.cpp
   ui/overlay_test.cpp)

@@ -1,6 +1,6 @@
 """Write golden inputs/outputs of normalize(), crop() and the hand pipeline
-(decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi, track) and
-extract.assign_slots; the C++ ports must match
+(decode_palms, weighted_nms, palm_roi, hand_landmarks, landmarks_roi, track),
+extract.assign_slots and the pose detector; the C++ ports must match
 them. Needs python/signstream/hands/get_models.py and convert_models.py.
 
     uv run python python/tests/golden/make_golden.py
@@ -16,11 +16,12 @@ import numpy as np
 
 from signstream.etl.extract import assign_slots
 from signstream.etl.features import normalize
-from signstream.hands.get_models import MODELS_DIR, TEST_IMAGES
+from signstream.hands.get_models import MODELS_DIR, POSE_IMAGES, TEST_IMAGES
 from signstream.hands.hands_onnx import (
     DETECTOR_SIZE, HandPipeline, RotatedRect, crop, decode_palms, hand_landmarks, landmarks_roi,
     letterbox, palm_roi, to_image, weighted_nms,
 )
+from signstream.hands.pose_onnx import PoseDetector
 
 HERE = Path(__file__).resolve().parent
 
@@ -152,6 +153,25 @@ def tracking_golden() -> dict[str, np.ndarray]:
     return {"track_out": rows, "track_frames": frames, "track_slots": np.stack(slots)}
 
 
+def pose_frames() -> list[np.ndarray]:
+    """The transforms of pose.jpg, then three copies of its man side by side."""
+    image = cv2.imread(str(MODELS_DIR / next(iter(POSE_IMAGES))))
+    return transforms(image) + [np.hstack([image[230:667, 380:620]] * 3)]
+
+
+def pose_golden() -> dict[str, np.ndarray]:
+    """PoseDetector on pose_frames(): per person (n, 13) rows of face box, 4
+    keypoints (x, y), score ("people_out"); the count per frame ("people_count")."""
+    detector = PoseDetector.from_models()
+    rows, counts = [], []
+    for frame in pose_frames():
+        boxes, keypoints, scores = detector(cv2.cvtColor(frame, cv2.COLOR_BGR2RGB))
+        rows.append(np.column_stack([boxes, keypoints.reshape(-1, 8), scores]))
+        counts.append(len(scores))
+    return {"people_out": np.concatenate(rows).astype(np.float32),
+            "people_count": np.float32(counts)}
+
+
 if __name__ == "__main__":
     x = golden_input()
     np.save(HERE / "normalize_in.npy", x)
@@ -159,7 +179,7 @@ if __name__ == "__main__":
     image = np.random.default_rng(0).integers(0, 256, (48, 64, 3), np.uint8)  # RGB
     np.save(HERE / "crop_in.npy", image.astype(np.float32))
     np.save(HERE / "crop_out.npy", np.stack([crop(image, r, CROP_SIZE, b) for r, b in CROP_CASES]))
-    steps = pipeline_golden() | tracking_golden()
+    steps = pipeline_golden() | tracking_golden() | pose_golden()
     for name, array in steps.items():
         np.save(HERE / f"{name}.npy", array)
     print(f"wrote {len(x)} frames, {len(CROP_CASES)} crops, {len(steps['palms_out'])} palms"

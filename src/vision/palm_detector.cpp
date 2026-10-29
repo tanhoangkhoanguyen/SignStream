@@ -73,6 +73,9 @@ void decode_detections(std::span<const float> raw_boxes, std::span<const float> 
 template void decode_detections(std::span<const float>, std::span<const float>,
                                 std::span<const Anchor>, const RotatedRect&, float, float,
                                 std::vector<Palm>&);
+template void decode_detections(std::span<const float>, std::span<const float>,
+                                std::span<const Anchor>, const RotatedRect&, float, float,
+                                std::vector<Detection<4>>&);  // pose_detector.h's Person
 
 float iou(const std::array<float, 4>& a, const std::array<float, 4>& b) {
     const float w = std::max(0.0f, std::min(a[2], b[2]) - std::max(a[0], b[0]));
@@ -135,6 +138,7 @@ void weighted_nms(std::vector<Detection<K>>& dets, std::size_t max_out, float ma
 }
 
 template void weighted_nms(std::vector<Palm>&, std::size_t, float);
+template void weighted_nms(std::vector<Detection<4>>&, std::size_t, float);
 
 PalmDetector::PalmDetector(const std::filesystem::path& model, int threads)
     : model_(model, threads) {

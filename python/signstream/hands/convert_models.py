@@ -1,4 +1,4 @@
-"""Convert the two models inside models/hand_landmarker.task to ONNX (docs/MODELS.md).
+"""Convert the hand models and the person detector to ONNX (docs/MODELS.md).
 
 Needs TensorFlow, so it runs in a throwaway env, not the project venv (from
 python/, so `-m` finds the package):
@@ -7,8 +7,8 @@ python/, so `-m` finds the package):
         --with tensorflow-cpu==2.21.0 --with onnxruntime==1.31.0 python -m signstream.hands.convert_models
 
 Same .task as the Python extractor, so both run the same weights. Each ONNX
-model must match its TFLite original on random and real-hand inputs, within a
-per-output tolerance (TOLERANCE).
+model must match its TFLite original on random inputs and real photos (hands
+and a person), within a per-output tolerance (TOLERANCE).
 """
 
 import sys
@@ -16,13 +16,17 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import flatbuffers
 import numpy as np
 import onnx
 import onnxruntime as ort
 import tensorflow as tf
 import tf2onnx
+from tensorflow.lite.python import schema_py_generated as schema
 
-from signstream.hands.get_models import HAND_LANDMARKER, IMAGE_URL, MODELS_DIR, TEST_IMAGES, fetch
+from signstream.hands.get_models import (
+    HAND_LANDMARKER, IMAGE_URL, MODELS_DIR, POSE_IMAGES, POSE_LANDMARKER, TEST_IMAGES, fetch,
+)
 
 OPSET = 17
 N_RANDOM = 20
@@ -40,11 +44,63 @@ TOLERANCE = {
         "Identity_2": 1e-4,  # handedness probability
         "Identity_3": 1e-4,  # world landmarks, metres
     },
+    "pose_detector": {
+        "Identity": 1e-2,    # box + 4 keypoints, input pixels
+        "Identity_1": 1e-3,  # score logits
+    },
 }
+TASKS = {"hand_detector": HAND_LANDMARKER, "hand_landmarks_detector": HAND_LANDMARKER,
+         "pose_detector": POSE_LANDMARKER}
+# Input range from each model's metadata (NormalizationOptions); others [0, 1].
+INPUT_RANGE = {"pose_detector": (-1.0, 1.0)}
 
 
-def check_inputs(images: list[Path], size: int) -> list[np.ndarray]:
-    """N_RANDOM noise images, plus each photo whole and in halves; RGB in [0, 1]."""
+def densify(tflite: Path) -> Path:
+    """Dense copy of a model with sparse weights, or tflite itself if none.
+
+    tf2onnx cannot convert sparse tensors or the DENSIFY ops that expand them
+    (the pose detector has 38). Densifying stores the same values, so the
+    copy computes the same outputs.
+    """
+    model = schema.ModelT.InitFromObj(schema.Model.GetRootAsModel(tflite.read_bytes(), 0))
+    graph = model.subgraphs[0]
+    sparse = [t for t in graph.tensors if t.sparsity is not None]
+    if not sparse:
+        return tflite
+    for t in sparse:
+        # The only layout seen: dense outer dimensions, last dimension CSR.
+        dims = t.sparsity.dimMetadata
+        if (t.sparsity.blockMap is not None
+                or list(t.sparsity.traversalOrder) != list(range(len(t.shape)))
+                or any(d.format != schema.DimensionType.DENSE for d in dims[:-1])
+                or dims[-1].format != schema.DimensionType.SPARSE_CSR):
+            raise ValueError(f"{tflite.name}: unsupported sparsity in {t.name}")
+        dtype = {schema.TensorType.FLOAT16: np.float16, schema.TensorType.FLOAT32: np.float32}[t.type]
+        buffer = model.buffers[t.buffer]
+        values = np.frombuffer(bytes(buffer.data), dtype)
+        starts, cols = dims[-1].arraySegments.values, dims[-1].arrayIndices.values
+        dense = np.zeros((int(np.prod(t.shape[:-1])), t.shape[-1]), dtype)
+        for row in range(len(dense)):
+            dense[row, cols[starts[row]:starts[row + 1]]] = values[starts[row]:starts[row + 1]]
+        buffer.data = np.frombuffer(dense.tobytes(), np.uint8)
+        t.sparsity = None
+    # DENSIFY(x) is now x: point its readers at x.
+    densify_op = {i for i, c in enumerate(model.operatorCodes)
+                  if c.builtinCode == schema.BuiltinOperator.DENSIFY}
+    alias = {op.outputs[0]: op.inputs[0] for op in graph.operators if op.opcodeIndex in densify_op}
+    graph.operators = [op for op in graph.operators if op.opcodeIndex not in densify_op]
+    for op in graph.operators:
+        op.inputs = [alias.get(i, i) for i in op.inputs]
+    graph.outputs = [alias.get(i, i) for i in graph.outputs]
+    builder = flatbuffers.Builder(0)
+    builder.Finish(model.Pack(builder), file_identifier=b"TFL3")
+    out = tflite.with_name(tflite.stem + "_dense.tflite")
+    out.write_bytes(builder.Output())
+    return out
+
+
+def check_inputs(images: list[Path], size: int, low: float, high: float) -> list[np.ndarray]:
+    """N_RANDOM noise images, plus each photo whole and in halves; RGB in [low, high]."""
     rng = np.random.default_rng(0)
     out = [rng.random((1, size, size, 3), dtype=np.float32) for _ in range(N_RANDOM)]
     for path in images:
@@ -52,17 +108,18 @@ def check_inputs(images: list[Path], size: int) -> list[np.ndarray]:
         half = rgb.shape[1] // 2
         for part in (rgb, rgb[:, :half], rgb[:, half:]):
             out.append(tf.image.resize(part[None], (size, size)).numpy() / 255)
-    return out
+    return [x * (high - low) + low for x in out]
 
 
-def max_diffs(tflite: Path, onnx_path: Path, images: list[Path]) -> dict[str, float]:
+def max_diffs(tflite: Path, onnx_path: Path, images: list[Path],
+              input_range: tuple[float, float]) -> dict[str, float]:
     """Largest |ONNX Runtime - TFLite| per output over all test inputs."""
     interp = tf.lite.Interpreter(model_path=str(tflite))
     interp.allocate_tensors()
     inp = interp.get_input_details()[0]
     sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
     diffs = {}
-    for x in check_inputs(images, inp["shape"][1]):
+    for x in check_inputs(images, inp["shape"][1], *input_range):
         interp.set_tensor(inp["index"], x)
         interp.invoke()
         out = dict(zip((o.name for o in sess.get_outputs()),
@@ -74,20 +131,25 @@ def max_diffs(tflite: Path, onnx_path: Path, images: list[Path]) -> dict[str, fl
 
 
 def main() -> int:
-    if not HAND_LANDMARKER.is_file():
-        print(f"error: {HAND_LANDMARKER} not found, run get_models.py first", file=sys.stderr)
-        return 1
-    with tempfile.TemporaryDirectory() as tmp, zipfile.ZipFile(HAND_LANDMARKER) as task:
-        # Real hands too: they produce larger errors than noise.
-        images = [MODELS_DIR / name for name in TEST_IMAGES]
+    for task in set(TASKS.values()):
+        if not task.is_file():
+            print(f"error: {task} not found, run get_models.py first", file=sys.stderr)
+            return 1
+    with tempfile.TemporaryDirectory() as tmp:
+        # Real photos too: they produce larger errors than noise.
+        photos = {**TEST_IMAGES, **POSE_IMAGES}
+        images = [MODELS_DIR / name for name in photos]
         for path in images:
-            fetch(IMAGE_URL + path.name, path, TEST_IMAGES[path.name])
+            fetch(IMAGE_URL + path.name, path, photos[path.name])
         for name, tolerance in TOLERANCE.items():
-            tflite = Path(task.extract(f"{name}.tflite", tmp))
+            with zipfile.ZipFile(TASKS[name]) as task:
+                tflite = Path(task.extract(f"{name}.tflite", tmp))
             onnx_path = MODELS_DIR / f"{name}.onnx"
-            tf2onnx.convert.from_tflite(str(tflite), opset=OPSET, output_path=str(onnx_path))
+            tf2onnx.convert.from_tflite(str(densify(tflite)), opset=OPSET,
+                                        output_path=str(onnx_path))
             onnx.checker.check_model(onnx_path)
-            diffs = max_diffs(tflite, onnx_path, images)
+            # Against the original, so the check covers densify too.
+            diffs = max_diffs(tflite, onnx_path, images, INPUT_RANGE.get(name, (0.0, 1.0)))
             bad = (sorted(diffs) if diffs.keys() != tolerance.keys()
                    else {k: d for k, d in diffs.items() if d > tolerance[k]})
             if bad:

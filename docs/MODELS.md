@@ -88,3 +88,24 @@ field read as radians, so hands are turned to ~116.6° instead of 90°. Using
 90° (π/2) gives 3.3 px mean error against MediaPipe.
 
 Batch is fixed at 1; batching across videos (#28) needs a dynamic batch axis.
+
+## Pose detector (multi-person, #67)
+
+`models/pose_detector.onnx` comes from `pose_detector.tflite` in
+`models/pose_landmarker_lite.task` (float16 v1, sha256-pinned in `get_models.py`);
+only this person detector is used, not the pose landmark model. Its weights
+are stored sparse, which tf2onnx cannot convert, so `convert_models.py`
+densifies them first (same values) and checks the ONNX model against the
+original sparse TFLite (measured: 1.1e-3 px, 5.6e-4 on logits).
+
+- Input `input_1` `[1, 224, 224, 3]`, RGB in **[-1, 1]** (metadata mean 127.5,
+  std 127.5; MediaPipe letterboxes with black, which becomes -1).
+- Outputs: `Identity` `[1, 2254, 12]` per anchor: face box (4 values) + 4
+  keypoints (x, y), raw regressions in input pixels; `Identity_1`
+  `[1, 2254, 1]` score logit.
+- Keypoints: 0 hip center, 1 full-body size and rotation, 2 shoulder center,
+  3 upper-body size and rotation (checked on `pose.jpg`).
+- Decoding as the palm detector, with 224 input, strides 8, 16, 32, 32, 32
+  (2254 anchors) and weighted NMS at IoU 0.5 (`pose_detector_graph.cc`,
+  `pose_detector_graph_options.proto`). Reference: `python/signstream/hands/pose_onnx.py`.
+- p50 6.0 ms on this machine (ORT default threads), vs 7.9 ms for the palm detector.

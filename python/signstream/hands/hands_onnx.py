@@ -40,7 +40,7 @@ STRIDES = (8, 16, 16, 16)
 ANCHORS_PER_LAYER = 2
 
 
-def ssd_anchors(size: int = DETECTOR_SIZE) -> np.ndarray:
+def ssd_anchors(size: int = DETECTOR_SIZE, strides: tuple[int, ...] = STRIDES) -> np.ndarray:
     """Create 2016 fixed reference points (x, y) for decoding detector outputs.
 
     The model predicts positions relative to these anchors. The decoding step
@@ -53,7 +53,7 @@ def ssd_anchors(size: int = DETECTOR_SIZE) -> np.ndarray:
 
     # Group consecutive layers sharing a stride: one at 8, three at 16.
     # These settings must match the pretrained model.
-    for stride, layers in groupby(STRIDES):
+    for stride, layers in groupby(strides):
         # Cells per grid side, rounded up 192/8 = 24; 192/16 = 12.
         n = -(-size // stride)
 
@@ -131,22 +131,25 @@ N_KEYPOINTS = 7         # palm keypoints: 0 = wrist center, 2 = middle finger MC
 
 
 def decode_palms(raw_boxes: np.ndarray, raw_scores: np.ndarray, anchors: np.ndarray,
-                 min_score: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+                 min_score: float, scale: float = DETECTOR_SCALE
+                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Palm detector outputs -> boxes (n, 4) as xmin, ymin, xmax, ymax, keypoints
     (n, 7, 2) and scores (n,); coordinates in [0, 1] of the detector input.
 
     raw_boxes (2016, 18) per anchor: box x, y, w, h, then 7 keypoints (x, y).
     Keeps anchors scoring at least min_score with a non-negative box size.
+    Other SSD detectors (pose_onnx): K keypoints per row, offsets in pixels of
+    a scale x scale input.
     """
     # float64: exp(100) overflows float32 (MediaPipe's C++ just gets inf -> 0).
     logits = np.clip(raw_scores[:, 0].astype(np.float64), -SCORE_CLIP, SCORE_CLIP)
     scores = 1 / (1 + np.exp(-logits))
     # Filter first: only a few dozen of the 2016 anchors pass (4x faster).
     keep = np.flatnonzero((scores >= min_score) & (raw_boxes[:, 2:4] >= 0).all(axis=1))
-    raw, anchors = raw_boxes[keep] / DETECTOR_SCALE, anchors[keep]
+    raw, anchors = raw_boxes[keep] / scale, anchors[keep]
     center, half = raw[:, :2] + anchors, raw[:, 2:4] / 2  # anchor size is 1
     boxes = np.concatenate([center - half, center + half], axis=1)
-    keypoints = raw[:, 4:].reshape(-1, N_KEYPOINTS, 2) + anchors[:, None]
+    keypoints = raw[:, 4:].reshape(-1, (raw_boxes.shape[1] - 4) // 2, 2) + anchors[:, None]
     return boxes, keypoints, scores[keep]
 
 
@@ -172,12 +175,12 @@ def iou(box: np.ndarray, boxes: np.ndarray) -> np.ndarray:
     return np.divide(inter, union, out=np.zeros_like(inter), where=union > 0)
 
 
-def weighted_nms(boxes: np.ndarray, keypoints: np.ndarray, scores: np.ndarray
-                 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def weighted_nms(boxes: np.ndarray, keypoints: np.ndarray, scores: np.ndarray,
+                 max_iou: float = NMS_IOU) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Merge overlapping palms (BlazeFace's blending), highest score first.
 
     Each output averages the boxes and keypoints overlapping the best remaining
-    palm by more than NMS_IOU, weighted by score, and keeps the best score.
+    palm by more than max_iou, weighted by score, and keeps the best score.
     """
     order = np.argsort(-scores, kind="stable")
     boxes, keypoints, scores = boxes[order], keypoints[order], scores[order]
@@ -185,7 +188,7 @@ def weighted_nms(boxes: np.ndarray, keypoints: np.ndarray, scores: np.ndarray
     remaining = np.arange(len(scores))
     while len(remaining):
         best = remaining[0]
-        merged = iou(boxes[best], boxes[remaining]) > NMS_IOU  # includes best itself
+        merged = iou(boxes[best], boxes[remaining]) > max_iou  # includes best itself
         if not merged.any():  # zero-area best box: MediaPipe keeps it and stops
             out.append((boxes[best], keypoints[best], scores[best]))
             break
@@ -194,7 +197,7 @@ def weighted_nms(boxes: np.ndarray, keypoints: np.ndarray, scores: np.ndarray
         out.append((w @ boxes[group], np.tensordot(w, keypoints[group], 1), scores[best]))
         remaining = remaining[~merged]
     return (np.array([o[0] for o in out]).reshape(-1, 4),
-            np.array([o[1] for o in out]).reshape(-1, N_KEYPOINTS, 2),
+            np.array([o[1] for o in out]).reshape(-1, keypoints.shape[1], 2),
             np.array([o[2] for o in out]))
 
 

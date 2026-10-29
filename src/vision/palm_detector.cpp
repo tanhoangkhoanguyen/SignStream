@@ -9,18 +9,15 @@
 
 namespace signstream {
 
-std::vector<Anchor> ssd_anchors() {
-    // SsdAnchorsCalculator options from hand_detector_graph.cc: 2 anchors per
-    // cell and layer (aspect ratio 1 + interpolated scale). Consecutive layers
-    // with the same stride share a grid: 24x24 x 2, then 12x12 x 6 anchors.
-    constexpr int kStrides[] = {8, 16, 16, 16};
-    constexpr std::size_t kLayers = std::size(kStrides);
+std::vector<Anchor> ssd_anchors(int size, std::span<const int> strides) {
+    // SsdAnchorsCalculator: 2 anchors per cell and layer (aspect ratio 1 +
+    // interpolated scale). Consecutive layers with the same stride share a grid.
     std::vector<Anchor> out;
-    for (std::size_t first = 0, last = 0; first < kLayers; first = last) {
-        while (last < kLayers && kStrides[last] == kStrides[first]) {
+    for (std::size_t first = 0, last = 0; first < strides.size(); first = last) {
+        while (last < strides.size() && strides[last] == strides[first]) {
             ++last;
         }
-        const int n = (kDetectorSize + kStrides[first] - 1) / kStrides[first];
+        const int n = (size + strides[first] - 1) / strides[first];
         const auto per_cell = 2 * (last - first);
         for (int y = 0; y < n; ++y) {
             for (int x = 0; x < n; ++x) {
@@ -31,13 +28,20 @@ std::vector<Anchor> ssd_anchors() {
     return out;
 }
 
-void decode_palms(std::span<const float> raw_boxes, std::span<const float> raw_scores,
-                  std::span<const Anchor> anchors, const RotatedRect& rect, float min_score,
-                  std::vector<Palm>& out) {
-    // TensorsToDetectionsCalculator options from hand_detector_graph.cc.
-    constexpr float kScale = kDetectorSize;  // raw offsets are in detector input pixels
+std::vector<Anchor> ssd_anchors() {
+    // hand_detector_graph.cc: 24x24 x 2, then 12x12 x 6 anchors.
+    constexpr int kStrides[] = {8, 16, 16, 16};
+    return ssd_anchors(kDetectorSize, kStrides);
+}
+
+template <int K>
+void decode_detections(std::span<const float> raw_boxes, std::span<const float> raw_scores,
+                       std::span<const Anchor> anchors, const RotatedRect& rect, float scale,
+                       float min_score, std::vector<Detection<K>>& out) {
+    // TensorsToDetectionsCalculator options, the same in hand_detector_graph.cc
+    // and pose_detector_graph.cc.
     constexpr double kScoreClip = 100;       // logits clipped before the sigmoid
-    constexpr std::size_t kRow = 4 + 2 * kPalmKeypoints;  // box x, y, w, h, keypoints
+    constexpr std::size_t kRow = 4 + 2 * K;  // box x, y, w, h, keypoints
     if (raw_scores.size() != anchors.size() || raw_boxes.size() != anchors.size() * kRow) {
         throw std::invalid_argument("detector outputs do not match the anchors");
     }
@@ -54,17 +58,21 @@ void decode_palms(std::span<const float> raw_boxes, std::span<const float> raw_s
             continue;
         }
         const Anchor a = anchors[i];
-        const float cx = raw[0] / kScale + a.x, cy = raw[1] / kScale + a.y;  // anchor size 1
-        const float half_w = raw[2] / kScale / 2, half_h = raw[3] / kScale / 2;
-        Palm& palm = out.emplace_back();
-        palm.box = {to_x(cx - half_w), to_y(cy - half_h), to_x(cx + half_w), to_y(cy + half_h)};
-        for (std::size_t k = 0; k < palm.keypoints.size(); k += 2) {
-            palm.keypoints[k] = to_x(raw[4 + k] / kScale + a.x);
-            palm.keypoints[k + 1] = to_y(raw[5 + k] / kScale + a.y);
+        const float cx = raw[0] / scale + a.x, cy = raw[1] / scale + a.y;  // anchor size 1
+        const float half_w = raw[2] / scale / 2, half_h = raw[3] / scale / 2;
+        Detection<K>& det = out.emplace_back();
+        det.box = {to_x(cx - half_w), to_y(cy - half_h), to_x(cx + half_w), to_y(cy + half_h)};
+        for (std::size_t k = 0; k < det.keypoints.size(); k += 2) {
+            det.keypoints[k] = to_x(raw[4 + k] / scale + a.x);
+            det.keypoints[k + 1] = to_y(raw[5 + k] / scale + a.y);
         }
-        palm.score = static_cast<float>(score);
+        det.score = static_cast<float>(score);
     }
 }
+
+template void decode_detections(std::span<const float>, std::span<const float>,
+                                std::span<const Anchor>, const RotatedRect&, float, float,
+                                std::vector<Palm>&);
 
 float iou(const std::array<float, 4>& a, const std::array<float, 4>& b) {
     const float w = std::max(0.0f, std::min(a[2], b[2]) - std::max(a[0], b[0]));
@@ -92,39 +100,41 @@ void set_mean(std::array<float, N>& out, const std::array<double, N>& sum, doubl
 
 }  // namespace
 
-void weighted_nms(std::vector<Palm>& palms, std::size_t max_palms) {
-    constexpr float kNmsIou = 0.3f;  // NonMaxSuppressionCalculator, min_suppression_threshold
-    std::ranges::stable_sort(palms, std::ranges::greater{}, &Palm::score);
-    // [begin, first): outputs; [first, last): palms not merged yet, by score.
-    auto first = palms.begin(), last = palms.end();
-    while (first != last && static_cast<std::size_t>(first - palms.begin()) < max_palms) {
-        const Palm best = *first++;
-        // A zero-area best palm merges nothing, not even itself: MediaPipe keeps it and stops.
-        if (iou(best.box, best.box) <= kNmsIou) {
+template <int K>
+void weighted_nms(std::vector<Detection<K>>& dets, std::size_t max_out, float max_iou) {
+    std::ranges::stable_sort(dets, std::ranges::greater{}, &Detection<K>::score);
+    // [begin, first): outputs; [first, last): detections not merged yet, by score.
+    auto first = dets.begin(), last = dets.end();
+    while (first != last && static_cast<std::size_t>(first - dets.begin()) < max_out) {
+        const Detection<K> best = *first++;
+        // A zero-area best merges nothing, not even itself: MediaPipe keeps it and stops.
+        if (iou(best.box, best.box) <= max_iou) {
             last = first;
             break;
         }
         double total = 0;
         std::array<double, 4> box{};
-        std::array<double, 2 * kPalmKeypoints> keypoints{};
+        std::array<double, 2 * K> keypoints{};
         auto keep = first;
         for (auto it = std::prev(first); it != last; ++it) {  // best itself, then the rest
-            const Palm palm = *it;
-            if (iou(best.box, palm.box) <= kNmsIou) {
-                *keep++ = palm;
+            const Detection<K> det = *it;
+            if (iou(best.box, det.box) <= max_iou) {
+                *keep++ = det;
                 continue;
             }
-            total += palm.score;
-            add_weighted(box, palm.box, palm.score);
-            add_weighted(keypoints, palm.keypoints, palm.score);
+            total += det.score;
+            add_weighted(box, det.box, det.score);
+            add_weighted(keypoints, det.keypoints, det.score);
         }
-        Palm& merged = *std::prev(first);  // best's slot; keeps its score
+        Detection<K>& merged = *std::prev(first);  // best's slot; keeps its score
         set_mean(merged.box, box, total);
         set_mean(merged.keypoints, keypoints, total);
         last = keep;
     }
-    palms.erase(first, palms.end());
+    dets.erase(first, dets.end());
 }
+
+template void weighted_nms(std::vector<Palm>&, std::size_t, float);
 
 PalmDetector::PalmDetector(const std::filesystem::path& model, int threads)
     : model_(model, threads) {

@@ -30,6 +30,7 @@ std::vector<Anchor> ssd_anchors(int size, std::span<const int> strides);
 std::vector<Anchor> ssd_anchors();
 
 inline constexpr int kPalmKeypoints = 7;  // 0 = wrist center, 2 = middle finger MCP
+inline constexpr std::size_t kPalmAnchors = 2016;
 
 // A detection in frame pixels with K keypoints.
 template <int K>
@@ -75,20 +76,30 @@ inline void weighted_nms(std::vector<Palm>& palms, std::size_t max_palms) {
 // MediaPipe's palm detector on whole frames (python/signstream/hands/hands_onnx.py, palm_rois).
 class PalmDetector {
 public:
-    // threads as OnnxModel. Throws as OnnxModel, or std::runtime_error if the
-    // model's input is not 192x192x3.
-    explicit PalmDetector(const std::filesystem::path& model, int threads = 0);
+    // threads and max_batch as OnnxModel. Throws as OnnxModel, or
+    // std::runtime_error if the model's input is not 192x192x3.
+    explicit PalmDetector(const std::filesystem::path& model, int threads = 0,
+                          std::size_t max_batch = 1);
 
     // BGR frame letterboxed into the model input, then run. Returns the
     // letterbox, which maps the outputs back to the frame.
     RotatedRect run(const cv::Mat& bgr);
+    // Each of crops (unrotated, at most max_batch) of a BGR frame, in one
+    // batch. Crop k's outputs map back to the frame with crops[k].
+    void run(const cv::Mat& bgr, std::span<const RotatedRect> crops);
 
     std::span<const float> input() { return model_.input(); }
-    // Per anchor: box + 7 keypoints (2016 x 18), score logit (2016).
-    std::span<const float> raw_boxes() const { return model_.output(0); }
-    std::span<const float> raw_scores() const { return model_.output(1); }
+    // Per anchor of the last run's input k: box + 7 keypoints (2016 x 18),
+    // score logit (2016).
+    std::span<const float> raw_boxes(std::size_t k = 0) const {
+        return model_.output(0).subspan(k * kPalmAnchors * kRow, kPalmAnchors * kRow);
+    }
+    std::span<const float> raw_scores(std::size_t k = 0) const {
+        return model_.output(1).subspan(k * kPalmAnchors, kPalmAnchors);
+    }
 
 private:
+    static constexpr std::size_t kRow = 4 + 2 * kPalmKeypoints;
     OnnxModel model_;
 };
 

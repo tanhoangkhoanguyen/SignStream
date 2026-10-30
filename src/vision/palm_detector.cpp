@@ -140,9 +140,15 @@ void weighted_nms(std::vector<Detection<K>>& dets, std::size_t max_out, float ma
 template void weighted_nms(std::vector<Palm>&, std::size_t, float);
 template void weighted_nms(std::vector<Detection<4>>&, std::size_t, float);
 
-PalmDetector::PalmDetector(const std::filesystem::path& model, int threads)
-    : model_(model, threads) {
-    if (model_.input().size() != kDetectorSize * kDetectorSize * 3 || model_.output_count() != 2) {
+namespace {
+
+constexpr std::size_t kInput = kDetectorSize * kDetectorSize * 3;
+
+}  // namespace
+
+PalmDetector::PalmDetector(const std::filesystem::path& model, int threads, std::size_t max_batch)
+    : model_(model, threads, max_batch) {
+    if (model_.input().size() != max_batch * kInput || model_.output_count() != 2) {
         throw std::runtime_error("not the palm detector: " + model.string());
     }
 }
@@ -152,6 +158,17 @@ RotatedRect PalmDetector::run(const cv::Mat& bgr) {
     crop(bgr, rect, kDetectorSize, cv::BORDER_CONSTANT, model_.input());
     model_.run();
     return rect;
+}
+
+void PalmDetector::run(const cv::Mat& bgr, std::span<const RotatedRect> crops) {
+    const std::span<float> input = model_.input();
+    if (crops.size() * kInput > input.size()) {
+        throw std::out_of_range("more crops than max_batch");
+    }
+    for (std::size_t k = 0; k < crops.size(); ++k) {
+        crop(bgr, crops[k], kDetectorSize, cv::BORDER_CONSTANT, input.subspan(k * kInput, kInput));
+    }
+    model_.run(crops.size());
 }
 
 }  // namespace signstream

@@ -32,7 +32,12 @@ POSE_LANDMARKER = MODELS_DIR / "pose_landmarker_lite.task"
 POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
             "pose_landmarker_lite/float16/1/pose_landmarker_lite.task")
 POSE_SHA256 = "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
-POSE_IMAGES = {"pose.jpg": "c8a830ed683c0276d713dd5aeda28f415f10cd6291972084a40d0d8b934ed62b"}
+# Photos of people: pose.jpg first (tests/hands/test_pose_onnx.py); a man showing
+# both hands, for the per-person palm crops (#67).
+POSE_IMAGES = {
+    "pose.jpg": "c8a830ed683c0276d713dd5aeda28f415f10cd6291972084a40d0d8b934ed62b",
+    "male_full_height_hands.jpg": "8a7fe5be8b90d6078b09913ca28f7e5d342f8d3cde856ab4e3327d2970b887f8",
+}
 
 
 def sha256(path: Path) -> str:

@@ -23,8 +23,14 @@ struct PersonPalm {
     Palm palm;           // frame pixels
 };
 
+// Drops, in place, each palm that overlaps (IoU > 0.3) a palm of another
+// person nearer that person's body axis (line from shoulder center to hip
+// center): a hand found in two crops stays with one person. Keeps the order
+// otherwise; people are those the palms index.
+void drop_shared_palms(std::span<const Person> people, std::vector<PersonPalm>& palms);
+
 // The palm detector on each person's hand_crop, in one batch. A palm belongs
-// to the person whose crop it was found in.
+// to the person whose crop it was found in (drop_shared_palms).
 class PersonPalmDetector {
 public:
     // models_dir holds hand_detector.onnx (dynamic batch, docs/MODELS.md).

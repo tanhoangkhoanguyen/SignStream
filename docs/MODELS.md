@@ -15,20 +15,21 @@ TensorFlow 2.21.0, opset 17.
 
 ## Inputs
 
-Both models take one image: `input_1`, float32, NHWC, batch 1, **RGB in [0, 1]**
-(pixel / 255; from the models' metadata, `NormalizationOptions` mean 0, std 255).
+Both models take `input_1`, float32, NHWC, **RGB in [0, 1]** (pixel / 255; from
+the models' metadata, `NormalizationOptions` mean 0, std 255), with a dynamic
+batch `n` (see Batch).
 
 | Model | `input_1` shape |
 |-------|-----------------|
-| Palm detector | `[1, 192, 192, 3]` |
-| Landmark model | `[1, 224, 224, 3]` |
+| Palm detector | `[n, 192, 192, 3]` |
+| Landmark model | `[n, 224, 224, 3]` |
 
 ## Palm detector outputs
 
 | Name | Shape | Meaning |
 |------|-------|---------|
-| `Identity` | `[1, 2016, 18]` | Per anchor: box (4 values) + 7 palm keypoints (x, y), raw regressions |
-| `Identity_1` | `[1, 2016, 1]` | Per anchor: score logit (ranges -19.5 to 2.9 on the check inputs) |
+| `Identity` | `[n, 2016, 18]` | Per anchor: box (4 values) + 7 palm keypoints (x, y), raw regressions |
+| `Identity_1` | `[n, 2016, 1]` | Per anchor: score logit (ranges -19.5 to 2.9 on the check inputs) |
 
 Anchor generation and decoding (box layout, scale, sigmoid) are not in the
 model; `python/signstream/hands/hands_onnx.py` ports them with the rest of the pipeline.
@@ -37,10 +38,10 @@ model; `python/signstream/hands/hands_onnx.py` ports them with the rest of the p
 
 | Name | Shape | Meaning |
 |------|-------|---------|
-| `Identity` | `[1, 63]` | 21 landmarks (x, y, z), pixels of the 224x224 crop |
-| `Identity_1` | `[1, 1]` | Hand presence probability |
-| `Identity_2` | `[1, 1]` | Probability the hand is a **right** hand (> 0.5 → `Right`) |
-| `Identity_3` | `[1, 63]` | World landmarks, metres (unused) |
+| `Identity` | `[n, 63]` | 21 landmarks (x, y, z), pixels of the 224x224 crop |
+| `Identity_1` | `[n, 1]` | Hand presence probability |
+| `Identity_2` | `[n, 1]` | Probability the hand is a **right** hand (> 0.5 → `Right`) |
+| `Identity_3` | `[n, 63]` | World landmarks, metres (unused) |
 
 Checked on MediaPipe's test photos of right hands (`right_hands.jpg`) and their
 mirror image (`left_hands.jpg`), each upright hand cropped and resized to 224:
@@ -87,7 +88,14 @@ One MediaPipe quirk is kept: the palm ROI's target angle is set to `90` in a
 field read as radians, so hands are turned to ~116.6° instead of 90°. Using
 90° (π/2) gives 3.3 px mean error against MediaPipe.
 
-Batch is fixed at 1; batching across videos (#28) needs a dynamic batch axis.
+## Batch
+
+The realtime app runs one crop per person (#67) in one call, so
+`convert_models.py` makes both hand models' batch axis dynamic: each Reshape to
+batch 1 becomes 0 (copy the input's batch). It checks the check inputs one by
+one and all in one batch against TFLite; batch 3 equals 3 single runs exactly.
+Measured A/B, alternating runs: batch 1 as fast as the static model, batch 3 in
+0.68x the time of 3 single runs (both models). `OnnxModel` binds batch 1.
 
 ## Pose detector (multi-person, #67)
 

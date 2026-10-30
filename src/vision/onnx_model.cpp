@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
+#include <functional>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 
@@ -25,15 +27,19 @@ Ort::Session open_session(const std::filesystem::path& path, int threads) {
     return Ort::Session(env, path.c_str(), options);
 }
 
-// A float32 tensor of `shape` over `data`, which must outlive the binding.
+// A float32 tensor of `shape` over `data`, which must outlive the binding. A
+// dynamic batch axis (docs/MODELS.md) is bound as batch 1.
 Ort::Value bind_buffer(const Ort::TypeInfo& info, std::vector<float>& data) {
     const auto tensor = info.GetTensorTypeAndShapeInfo();
-    const std::vector<int64_t> shape = tensor.GetShape();
+    std::vector<int64_t> shape = tensor.GetShape();
+    if (!shape.empty() && shape[0] == -1) {
+        shape[0] = 1;
+    }
     if (tensor.GetElementType() != ONNX_TENSOR_ELEMENT_DATA_TYPE_FLOAT ||
         std::ranges::any_of(shape, [](int64_t d) { return d <= 0; })) {
         throw std::runtime_error("model tensors must be static float32");
     }
-    data.resize(tensor.GetElementCount());
+    data.resize(std::accumulate(shape.begin(), shape.end(), std::size_t{1}, std::multiplies{}));
     const auto cpu = Ort::MemoryInfo::CreateCpu(OrtArenaAllocator, OrtMemTypeDefault);
     return Ort::Value::CreateTensor<float>(cpu, data.data(), data.size(), shape.data(), shape.size());
 }

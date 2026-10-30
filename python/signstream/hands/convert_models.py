@@ -8,7 +8,8 @@ python/, so `-m` finds the package):
 
 Same .task as the Python extractor, so both run the same weights. Each ONNX
 model must match its TFLite original on random inputs and real photos (hands
-and a person), within a per-output tolerance (TOLERANCE).
+and a person), within a per-output tolerance (TOLERANCE); a model with a
+dynamic batch (BATCHED) in batch 1 and in one batch of all inputs.
 """
 
 import sys
@@ -22,6 +23,7 @@ import onnx
 import onnxruntime as ort
 import tensorflow as tf
 import tf2onnx
+from onnx import numpy_helper
 from tensorflow.lite.python import schema_py_generated as schema
 
 from signstream.hands.get_models import (
@@ -53,6 +55,8 @@ TASKS = {"hand_detector": HAND_LANDMARKER, "hand_landmarks_detector": HAND_LANDM
          "pose_detector": POSE_LANDMARKER}
 # Input range from each model's metadata (NormalizationOptions); others [0, 1].
 INPUT_RANGE = {"pose_detector": (-1.0, 1.0)}
+# Run on one crop per person (#67): batch axis dynamic.
+BATCHED = {"hand_detector", "hand_landmarks_detector"}
 
 
 def densify(tflite: Path) -> Path:
@@ -99,6 +103,23 @@ def densify(tflite: Path) -> Path:
     return out
 
 
+def make_batch_dynamic(path: Path) -> None:
+    """Inputs' and outputs' batch axis -> dynamic, and each constant Reshape to
+    batch 1 -> to the input's batch (0 copies that axis). The batched check in
+    main() catches a Reshape whose leading 1 is not the batch."""
+    model = onnx.load(path)
+    for v in (*model.graph.input, *model.graph.output):
+        v.type.tensor_type.shape.dim[0].dim_param = "batch"
+    consts = {t.name: t for t in model.graph.initializer}
+    for node in model.graph.node:
+        if node.op_type == "Reshape" and node.input[1] in consts:
+            shape = numpy_helper.to_array(consts[node.input[1]]).copy()
+            if shape[0] == 1:
+                shape[0] = 0
+                consts[node.input[1]].CopyFrom(numpy_helper.from_array(shape, node.input[1]))
+    onnx.save(model, path)
+
+
 def check_inputs(images: list[Path], size: int, low: float, high: float) -> list[np.ndarray]:
     """N_RANDOM noise images, plus each photo whole and in halves; RGB in [low, high]."""
     rng = np.random.default_rng(0)
@@ -112,22 +133,26 @@ def check_inputs(images: list[Path], size: int, low: float, high: float) -> list
 
 
 def max_diffs(tflite: Path, onnx_path: Path, images: list[Path],
-              input_range: tuple[float, float]) -> dict[str, float]:
-    """Largest |ONNX Runtime - TFLite| per output over all test inputs."""
+              input_range: tuple[float, float], batched: bool) -> dict[str, float]:
+    """Largest |ONNX Runtime - TFLite| per output over all test inputs, run one
+    by one and, if batched, all in one batch."""
     interp = tf.lite.Interpreter(model_path=str(tflite))
     interp.allocate_tensors()
     inp = interp.get_input_details()[0]
-    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
-    diffs = {}
-    for x in check_inputs(images, inp["shape"][1], *input_range):
+    xs = check_inputs(images, inp["shape"][1], *input_range)
+    expected = {}
+    for x in xs:
         interp.set_tensor(inp["index"], x)
         interp.invoke()
-        out = dict(zip((o.name for o in sess.get_outputs()),
-                       sess.run(None, {sess.get_inputs()[0].name: x})))
         for t in interp.get_output_details():
-            d = float(np.abs(out[t["name"]] - interp.get_tensor(t["index"])).max())
-            diffs[t["name"]] = max(diffs.get(t["name"], 0.0), d)
-    return diffs
+            expected.setdefault(t["name"], []).append(interp.get_tensor(t["index"]))
+    sess = ort.InferenceSession(str(onnx_path), providers=["CPUExecutionProvider"])
+    name, names = sess.get_inputs()[0].name, [o.name for o in sess.get_outputs()]
+    runs = [[np.concatenate(o) for o in zip(*(sess.run(None, {name: x}) for x in xs))]]
+    if batched:
+        runs.append(sess.run(None, {name: np.concatenate(xs)}))
+    return {k: max(float(np.abs(run[names.index(k)] - np.concatenate(v)).max()) for run in runs)
+            for k, v in expected.items()}
 
 
 def main() -> int:
@@ -147,9 +172,12 @@ def main() -> int:
             onnx_path = MODELS_DIR / f"{name}.onnx"
             tf2onnx.convert.from_tflite(str(densify(tflite)), opset=OPSET,
                                         output_path=str(onnx_path))
+            if name in BATCHED:
+                make_batch_dynamic(onnx_path)
             onnx.checker.check_model(onnx_path)
             # Against the original, so the check covers densify too.
-            diffs = max_diffs(tflite, onnx_path, images, INPUT_RANGE.get(name, (0.0, 1.0)))
+            diffs = max_diffs(tflite, onnx_path, images, INPUT_RANGE.get(name, (0.0, 1.0)),
+                              name in BATCHED)
             bad = (sorted(diffs) if diffs.keys() != tolerance.keys()
                    else {k: d for k, d in diffs.items() if d > tolerance[k]})
             if bad:

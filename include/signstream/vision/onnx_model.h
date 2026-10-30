@@ -10,7 +10,7 @@
 namespace signstream {
 
 // An ONNX model with one float32 input and float32 outputs, all of static
-// shape (docs/MODELS.md). The buffers are allocated once and bound to the
+// shape but a dynamic batch, bound as 1 (docs/MODELS.md). The buffers are allocated once and bound to the
 // session, so run() reads input() and writes output(i) in place.
 class OnnxModel {
 public:

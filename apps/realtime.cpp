@@ -1,5 +1,6 @@
 // Live sign recognition (P6): camera frames on their own thread, newest only
-// (#32) -> hand features (#33) -> overlay (#35). The classifier comes with #34.
+// (#32) -> each player's hand features (#33, #67: up to 3 people who stood still
+// 0.5 s) -> overlay (#35). The classifier comes with #34.
 // Each frame's stage timestamps go to data/latency/<UTC time>.csv on exit (#36).
 //
 //   realtime [camera index | video]     q or Esc quits
@@ -16,8 +17,8 @@
 #include <opencv2/highgui.hpp>
 
 #include "signstream/io/latest_frame.h"
-#include "signstream/pipeline/frame_features.h"
 #include "signstream/pipeline/latency_log.h"
+#include "signstream/pipeline/player_features.h"
 #include "signstream/ui/overlay.h"
 
 int main(int argc, char** argv) {
@@ -36,28 +37,36 @@ int main(int argc, char** argv) {
             source.emplace(arg);
         }
         const std::filesystem::path root = SIGNSTREAM_SOURCE_DIR;
-        FrameFeatures features(root / "models");
+        PlayerFeatures features(root / "models");
         LatencyLog log;
         LatencyLog::Frame stamps;
-        std::array<float, kFeatures> input;
         cv::Mat frame;
-        Clock::time_point captured, last{};
+        Clock::time_point captured, first{}, last{};
         double fps = 0;  // smoothed over the frames shown
         std::array<char, 64> text;
         std::string status;
         std::size_t shown = 0;
         while (source->next(frame, captured)) {
             stamps[LatencyLog::kCaptured] = captured;
-            const std::size_t hands = features.run(frame, input);
+            if (first == Clock::time_point{}) {
+                first = captured;
+            }
+            const auto players =
+                features.run(frame, std::chrono::duration<double>(captured - first).count());
             const Clock::time_point now = stamps[LatencyLog::kFeatures] = Clock::now();
-            draw_hands(frame, features.raw());
+            std::size_t hands = 0;
+            for (const PlayerFrame& p : players) {
+                draw_hands(frame, p.raw);
+                hands += p.hands;
+            }
             if (last != Clock::time_point{}) {
                 const double rate = 1 / std::chrono::duration<double>(now - last).count();
                 fps = fps == 0 ? rate : 0.9 * fps + 0.1 * rate;
             }
             last = now;
             const double latency_ms = std::chrono::duration<double, std::milli>(now - captured).count();
-            std::snprintf(text.data(), text.size(), "%.0f fps  %.0f ms  %zu hands", fps, latency_ms, hands);
+            std::snprintf(text.data(), text.size(), "%.0f fps  %.0f ms  %zu players  %zu hands", fps,
+                          latency_ms, players.size(), hands);
             status.assign(text.data());
             draw_status(frame, status);
             cv::imshow("SignStream", frame);

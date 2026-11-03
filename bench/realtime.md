@@ -23,3 +23,36 @@ Both builds had runs with stalls of 0.3 to 1 s (p99), from other load on the
 laptop; the p50 values stayed steady.
 
 **Choice: `pollKey()`**, ~10 ms less per frame.
+
+## Pose detector alongside the hands (#67)
+
+With 3 players, a frame runs the pose detector (batch 1) and the landmark model
+(batch 6, all hands tracked). Neither needs the other's result: the hands use
+the ROIs of the last frame. Preliminary: the laptop was loaded (CPU ~60-75%
+busy from other apps), so absolute numbers are high; runs interleaved.
+
+The two models alone (Python, ORT 1.31, no spinning, p50 / p99 ms over 150
+alternating runs, two rounds):
+
+| Config | Round 1 | Round 2 |
+|---|---|---|
+| One after the other, default threads | 40.6 / 139.4 | 42.0 / 59.7 |
+| One after the other, 8 threads each | 43.7 / 146.1 | 45.1 / 58.6 |
+| **Pose (2 threads) alongside landmark (default)** | **32.3 / 116.6** | **35.6 / 46.5** |
+| Pose (4 threads) alongside landmark (8) | 32.5 / 113.5 | 33.8 / 56.8 |
+| Pose (1 thread) alongside landmark (8) | 39.0 / 150.9 | 43.9 / 74.2 |
+
+`realtime.exe` on a 3 s video (1280x669, 30 fps) of MediaPipe's
+`male_full_height_hands.jpg` 3 times side by side, `features` p50 / p99 ms and
+frames dropped of 90, 3 interleaved runs each:
+
+| People | One after the other | Pose alongside |
+|---|---|---|
+| 3 | 67.1 / 91.4, 63.3 / 92.4, 61.5 / 81.9 (25-30 dropped) | 59.5 / 95.6, 54.0 / 80.3, 54.5 / 77.1 (16-21 dropped) |
+| 1 | 20.8 / 32.3 (3 dropped) | 19.2 / 27.0 (2 dropped) |
+
+**Choice: pose detector on its own thread (2 ORT threads), alongside the
+hands** (`PlayerFeatures`): ~12% less per frame in the app, ~20% for the
+models alone. A new player's hands then start one frame later. 3 players
+still exceed 33 ms on the loaded laptop: re-measure under the conditions in
+HARDWARE.md.

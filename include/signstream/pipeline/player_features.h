@@ -27,7 +27,9 @@ struct PlayerFrame {
 
 // Live frames -> each player's classifier input (#67): people found by the
 // pose detector, players kept across frames (PersonTracker), their hands
-// (PlayerHands), each put in slots and normalized as the ETL.
+// (PlayerHands), each put in slots and normalized as the ETL. The pose
+// detector runs on its own thread alongside the hands, so a new player's hands
+// come from the next frame on.
 class PlayerFeatures {
 public:
     // Throws as PoseDetector and PlayerHands.

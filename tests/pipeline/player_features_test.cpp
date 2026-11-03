@@ -25,9 +25,9 @@ std::vector<int> ids(std::span<const PlayerFrame> players) {
 }
 
 // Three men showing both hands (MediaPipe's photo side by side, the middle one
-// mirrored) at 30 fps: players after standing still 0.5 s, each with both hands
-// in slots; kept, idle, the frame their hands are lost; then gone.
-TEST(PlayerFeatures, PlayersAfterHalfASecondKeptWhileTheirHandsAre) {
+// mirrored) at 30 fps: players after standing still 0.5 s, idle until their
+// hands come the next frame, then both in slots; gone with their hands.
+TEST(PlayerFeatures, PlayersAfterHalfASecondWithHandsFromTheNextFrame) {
     const cv::Mat photo = cv::imread((kModels / "male_full_height_hands.jpg").string());
     if (photo.empty() || !fs::is_regular_file(kModels / "pose_detector.onnx")) {
         GTEST_SKIP() << "run signstream.hands.get_models and convert_models (README)";
@@ -39,7 +39,13 @@ TEST(PlayerFeatures, PlayersAfterHalfASecondKeptWhileTheirHandsAre) {
     for (int k = 0; k < 15; ++k) {
         ASSERT_TRUE(features.run(frame, k / 30.0).empty()) << "frame " << k;
     }
-    for (int k = 15; k < 17; ++k) {
+    const auto first = features.run(frame, 15 / 30.0);
+    ASSERT_EQ(ids(first), (std::vector{0, 1, 2}));
+    for (const PlayerFrame& p : first) {
+        EXPECT_EQ(p.hands, 0u);
+        EXPECT_TRUE(std::ranges::all_of(p.features, [](float v) { return v == 0; }));  // idle
+    }
+    for (int k = 16; k < 18; ++k) {
         const auto players = features.run(frame, k / 30.0);
         ASSERT_EQ(ids(players), (std::vector{0, 1, 2})) << "frame " << k;
         for (const PlayerFrame& p : players) {
@@ -50,12 +56,6 @@ TEST(PlayerFeatures, PlayersAfterHalfASecondKeptWhileTheirHandsAre) {
         }
     }
     const cv::Mat black = cv::Mat::zeros(frame.size(), frame.type());
-    const auto lost = features.run(black, 17 / 30.0);
-    ASSERT_EQ(ids(lost), (std::vector{0, 1, 2}));  // tracked hands kept them
-    for (const PlayerFrame& p : lost) {
-        EXPECT_EQ(p.hands, 0u);
-        EXPECT_TRUE(std::ranges::all_of(p.features, [](float v) { return v == 0; }));  // idle
-    }
     EXPECT_TRUE(features.run(black, 18 / 30.0).empty());
 }
 

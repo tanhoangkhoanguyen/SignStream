@@ -22,6 +22,9 @@ RotatedRect transform_rect(const RotatedRect& rect, float scale, float shift_y);
 // middle finger MCP points to the target angle (python/signstream/hands/hands_onnx.py, palm_roi).
 RotatedRect palm_roi(const Palm& palm);
 
+// xmin, ymin, xmax, ymax of the rect, rotation ignored (rectangle_util.cc ToRectangle).
+std::array<float, 4> bounds_box(const RotatedRect& r);
+
 // Hand landmarks (x, y, z per landmark) in frame pixels -> ROI for the next
 // frame in VIDEO mode (python/signstream/hands/hands_onnx.py, landmarks_roi).
 RotatedRect landmarks_roi(const std::array<float, kLandmarks * 3>& points);

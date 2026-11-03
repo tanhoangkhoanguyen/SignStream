@@ -1,9 +1,11 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
 
+#include "signstream/vision/hand_tracker.h"
 #include "signstream/vision/pose_detector.h"
 
 namespace signstream {
@@ -17,7 +19,8 @@ struct TrackedPerson {
     double still_since;      // s, when it stopped there
     double seen;             // s, last detection
     bool player = false;     // stood still long enough to sign
-    std::size_t hands = 0;   // hands tracked last frame, set by the hand stage
+    std::size_t hands = 0;   // hands tracked last frame: found[0, hands), set by PlayerHands
+    std::array<DetectedHand, kNumHands> found{};
 };
 
 // People across frames (#67), matched to the pose detector's by nearest face

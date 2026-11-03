@@ -5,6 +5,7 @@ add_library(signstream_core
   vision/onnx_model.cpp vision/palm_detector.cpp vision/person_palms.cpp vision/person_tracker.cpp
   vision/player_hands.cpp vision/pose_detector.cpp vision/roi.cpp vision/slots.cpp
   pipeline/extract.cpp pipeline/frame_features.cpp pipeline/latency_log.cpp pipeline/normalize.cpp
+  pipeline/player_features.cpp
   ui/overlay.cpp)
 target_include_directories(signstream_core PUBLIC ${PROJECT_SOURCE_DIR}/include)
 target_link_libraries(signstream_core PUBLIC ${OpenCV_LIBS} onnxruntime::onnxruntime)

@@ -12,7 +12,7 @@ PlayerFeatures::PlayerFeatures(const std::filesystem::path& models_dir)
 
 std::span<const PlayerFrame> PlayerFeatures::run(const cv::Mat& bgr, double t, StageTimes* times) {
     // The pose detector runs alongside the hands of the players known up to the
-    // last frame: neither needs the other (bench/realtime.md, ~20% less per frame).
+    // last frame: neither needs the other (bench/realtime.md).
     auto pose = std::async(std::launch::async, [&] { pose_.detect(bgr, people_); });
     hands_.track(bgr, tracker_.people(), times);
     pose.get();

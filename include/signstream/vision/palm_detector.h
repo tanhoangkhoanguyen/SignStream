@@ -73,7 +73,8 @@ inline void weighted_nms(std::vector<Palm>& palms, std::size_t max_palms) {
     weighted_nms(palms, max_palms, 0.3f);
 }
 
-// MediaPipe's palm detector on whole frames (python/signstream/hands/hands_onnx.py, palm_rois).
+// MediaPipe's palm detector on whole frames (python/signstream/hands/hands_onnx.py, palm_rois)
+// or on batched crops.
 class PalmDetector {
 public:
     // threads and max_batch as OnnxModel. Throws as OnnxModel, or
@@ -89,8 +90,8 @@ public:
     void run(const cv::Mat& bgr, std::span<const RotatedRect> crops);
 
     std::span<const float> input() { return model_.input(); }
-    // Per anchor of the last run's input k: box + 7 keypoints (2016 x 18),
-    // score logit (2016).
+    // Per anchor of the last run's input k (k < its batch): box + 7 keypoints
+    // (2016 x 18), score logit (2016).
     std::span<const float> raw_boxes(std::size_t k = 0) const {
         return model_.output(0).subspan(k * kPalmAnchors * kRow, kPalmAnchors * kRow);
     }

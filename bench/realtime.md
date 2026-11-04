@@ -1,6 +1,6 @@
 # Realtime latency (#36)
 
-Machine: [HARDWARE.md](HARDWARE.md). Stages from `realtime.exe`'s latency log
+Machine: [HARDWARE.md](HARDWARE.md). Stages from `realtime.exe --log`'s latency log
 (`python -m signstream.bench.latency`): `features` = decoded frame to hand
 features, `displayed` = features to the window drawn, `end_to_end` = both.
 

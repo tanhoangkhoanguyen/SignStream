@@ -1,9 +1,11 @@
 // Live sign recognition (P6): camera frames on their own thread, newest only
 // (#32) -> each player's hand features (#33, #67: up to 3 people who stood still
 // 0.5 s) -> overlay (#35). The classifier comes with #34.
-// Each frame's stage timestamps go to data/latency/<UTC time>.csv on exit (#36).
+// Measuring only, off by default so a live run keeps nothing per frame: with
+// --log, each frame's stage timestamps go to data/latency/<UTC time>.csv on exit
+// (#36), players joining and leaving to <UTC time>-players.csv (#67).
 //
-//   realtime [camera index | video]     q or Esc quits
+//   realtime [--log] [camera index | video]     q or Esc quits
 
 #include <array>
 #include <chrono>
@@ -13,23 +15,26 @@
 #include <format>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include <opencv2/highgui.hpp>
 
 #include "signstream/io/latest_frame.h"
 #include "signstream/pipeline/latency_log.h"
 #include "signstream/pipeline/player_features.h"
+#include "signstream/pipeline/player_log.h"
 #include "signstream/ui/overlay.h"
 
 int main(int argc, char** argv) {
     using namespace signstream;
     using Clock = LatestFrame::Clock;
-    if (argc > 2) {
-        std::fprintf(stderr, "usage: realtime [camera index | video]\n");
+    const bool logging = argc > 1 && std::string_view(argv[1]) == "--log";
+    if (argc > 2 + logging) {
+        std::fprintf(stderr, "usage: realtime [--log] [camera index | video]\n");
         return 2;
     }
     try {
-        const std::string arg = argc == 2 ? argv[1] : "0";
+        const std::string arg = argc == 2 + logging ? argv[1 + logging] : "0";
         std::optional<LatestFrame> source;  // not movable: its thread points at it
         if (arg.find_first_not_of("0123456789") == std::string::npos) {
             source.emplace(std::stoi(arg));
@@ -38,7 +43,12 @@ int main(int argc, char** argv) {
         }
         const std::filesystem::path root = SIGNSTREAM_SOURCE_DIR;
         PlayerFeatures features(root / "models");
-        LatencyLog log;
+        std::optional<LatencyLog> log;  // with --log only
+        std::optional<PlayerLog> player_log;
+        if (logging) {
+            log.emplace();
+            player_log.emplace();
+        }
         LatencyLog::Frame stamps;
         cv::Mat frame;
         Clock::time_point captured, first{}, last{};
@@ -51,8 +61,11 @@ int main(int argc, char** argv) {
             if (first == Clock::time_point{}) {
                 first = captured;
             }
-            const auto players =
-                features.run(frame, std::chrono::duration<double>(captured - first).count());
+            const double t = std::chrono::duration<double>(captured - first).count();
+            const auto players = features.run(frame, t);
+            if (player_log) {
+                player_log->add(t, players);
+            }
             const Clock::time_point now = stamps[LatencyLog::kFeatures] = Clock::now();
             std::size_t hands = 0;
             for (const PlayerFrame& p : players) {
@@ -74,19 +87,26 @@ int main(int argc, char** argv) {
             // Draws the window without waiting: waitKey(1) sleeps until a Windows
             // timer tick, ~10 ms per frame (bench/realtime.md).
             const int key = cv::pollKey();
-            stamps[LatencyLog::kDisplayed] = Clock::now();
-            log.add(stamps);
+            if (log) {
+                stamps[LatencyLog::kDisplayed] = Clock::now();
+                log->add(stamps);
+            }
             if (key == 'q' || key == 27) {
                 break;
             }
         }
-        const std::filesystem::path csv =
-            root / "data" / "latency" /
-            std::format("{:%Y%m%d-%H%M%S}.csv",
-                        std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
-        log.write(csv);
-        std::printf("frames shown: %zu, dropped: %zu\nlatency: %s\n", shown, source->dropped(),
-                    csv.string().c_str());
+        std::printf("frames shown: %zu, dropped: %zu\n", shown, source->dropped());
+        if (logging) {
+            const std::string stamp = std::format(
+                "{:%Y%m%d-%H%M%S}", std::chrono::floor<std::chrono::seconds>(std::chrono::system_clock::now()));
+            const std::filesystem::path csv = root / "data" / "latency" / (stamp + ".csv");
+            const std::filesystem::path players_csv = root / "data" / "latency" / (stamp + "-players.csv");
+            log->write(csv);
+            player_log->write(players_csv);
+            // Ids beyond the people in view are ID switches.
+            std::printf("player ids: %zu\nlatency: %s\nplayers: %s\n", player_log->joined(),
+                        csv.string().c_str(), players_csv.string().c_str());
+        }
     } catch (const std::exception& e) {
         std::fprintf(stderr, "error: %s\n", e.what());
         return 1;

@@ -5,7 +5,7 @@ add_executable(core_tests
   vision/person_palms_test.cpp vision/person_tracker_test.cpp vision/player_hands_test.cpp
   vision/pose_detector_test.cpp vision/roi_test.cpp vision/slots_test.cpp
   pipeline/extract_test.cpp pipeline/frame_features_test.cpp pipeline/latency_log_test.cpp
-  pipeline/normalize_test.cpp pipeline/player_features_test.cpp
+  pipeline/normalize_test.cpp pipeline/player_features_test.cpp pipeline/player_log_test.cpp
   ui/overlay_test.cpp)
 target_include_directories(core_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})  # golden.h
 target_link_libraries(core_tests PRIVATE signstream_core GTest::gtest_main)

@@ -66,6 +66,7 @@ Binaries land in `build\Release\`, with required DLLs copied next to them.
 .\build\Release\track.exe --camera 30          # tracks hands live for 30 s (needs models/)
 .\build\Release\extract.exe                    # data/manifest.csv -> data/landmarks/ shards
 .\build\Release\realtime.exe                   # live overlay (webcam 0, or a video path); q quits
+.\build\Release\realtime.exe --log <video>     # measuring: latency and player logs in data\latency
 uv run python -m signstream.bench.latency data\latency\<time>.csv   # p50/p99 per stage of that run
 ```
 

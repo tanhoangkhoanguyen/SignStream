@@ -17,6 +17,10 @@ float rotation(float start_x, float start_y, float end_x, float end_y, float tar
     return normalize_radians(target - std::atan2(-(end_y - start_y), end_x - start_x));
 }
 
+std::array<float, 4> bounds_box(const RotatedRect& r) {
+    return {r.cx - r.w / 2, r.cy - r.h / 2, r.cx + r.w / 2, r.cy + r.h / 2};
+}
+
 RotatedRect transform_rect(const RotatedRect& rect, float scale, float shift_y) {
     const float c = std::cos(rect.rotation), s = std::sin(rect.rotation);
     const float side = std::max(rect.w, rect.h) * scale;

@@ -60,23 +60,28 @@ inline std::vector<cv::Mat> golden_take(const cv::Mat& image) {
     return out;
 }
 
-// make_golden.py's 20 frames: per test photo, its flips, quarter turns and
-// halves. Empty if a photo is missing.
+// make_golden.py's transforms(): the image, its flips, quarter turns and halves.
+inline void golden_transforms(const cv::Mat& image, std::vector<cv::Mat>& out) {
+    const int w = image.cols, h = image.rows;
+    out.push_back(image);
+    for (const int flip : {1, 0}) {
+        cv::flip(image, out.emplace_back(), flip);
+    }
+    for (const int turn : {cv::ROTATE_90_CLOCKWISE, cv::ROTATE_180, cv::ROTATE_90_COUNTERCLOCKWISE}) {
+        cv::rotate(image, out.emplace_back(), turn);
+    }
+    for (const cv::Rect half : {cv::Rect(0, 0, w / 2, h), cv::Rect(w / 2, 0, w - w / 2, h),
+                                cv::Rect(0, 0, w, h / 2), cv::Rect(0, h / 2, w, h - h / 2)}) {
+        out.push_back(image(half));
+    }
+}
+
+// make_golden.py's 20 frames: the transforms of each test photo. Empty if a
+// photo is missing.
 inline std::vector<cv::Mat> golden_frames() {
     std::vector<cv::Mat> out;
     for (const cv::Mat& image : golden_photos()) {
-        const int w = image.cols, h = image.rows;
-        out.push_back(image);
-        for (const int flip : {1, 0}) {
-            cv::flip(image, out.emplace_back(), flip);
-        }
-        for (const int turn : {cv::ROTATE_90_CLOCKWISE, cv::ROTATE_180, cv::ROTATE_90_COUNTERCLOCKWISE}) {
-            cv::rotate(image, out.emplace_back(), turn);
-        }
-        for (const cv::Rect half : {cv::Rect(0, 0, w / 2, h), cv::Rect(w / 2, 0, w - w / 2, h),
-                                    cv::Rect(0, 0, w, h / 2), cv::Rect(0, h / 2, w, h - h / 2)}) {
-            out.push_back(image(half));
-        }
+        golden_transforms(image, out);
     }
     return out;
 }

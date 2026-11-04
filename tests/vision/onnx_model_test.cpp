@@ -2,7 +2,11 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <random>
+#include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -80,6 +84,41 @@ TEST(OnnxModel, RunMatchesPlainSessionRun) {
         changed |= zeros_out[i] != model.output(0)[i];
     }
     EXPECT_TRUE(changed);
+}
+
+// Batch n: each item's outputs are those of a run of that item alone
+// (docs/MODELS.md). The palm detector: its Reshapes carry the batch.
+TEST(OnnxModel, BatchedRunMatchesSingleRuns) {
+    SKIP_WITHOUT("hand_detector");
+    OnnxModel batched(model_path("hand_detector"), 0, 3), single(model_path("hand_detector"));
+    const std::size_t item = single.input().size();
+    ASSERT_EQ(batched.input().size(), 3 * item);
+    std::mt19937 rng(0);
+    std::uniform_real_distribution<float> uniform(0, 1);
+    for (float& v : batched.input()) {
+        v = uniform(rng);
+    }
+    for (const std::size_t n : {3, 2}) {
+        batched.run(n);
+        for (std::size_t k = 0; k < n; ++k) {
+            std::ranges::copy(batched.input().subspan(k * item, item), single.input().begin());
+            single.run();
+            for (std::size_t o = 0; o < single.output_count(); ++o) {
+                const std::span<const float> want = single.output(o);
+                ASSERT_EQ(batched.output(o).size(), n * want.size());
+                const auto got = batched.output(o).subspan(k * want.size(), want.size());
+                EXPECT_TRUE(std::ranges::equal(got, want))
+                    << "batch " << n << ", item " << k << ", output " << o;
+            }
+        }
+    }
+    EXPECT_THROW(batched.run(0), std::out_of_range);
+    EXPECT_THROW(batched.run(4), std::out_of_range);
+}
+
+TEST(OnnxModel, StaticBatchRejectsMaxBatch) {
+    SKIP_WITHOUT("pose_detector");
+    EXPECT_THROW(OnnxModel(model_path("pose_detector"), 0, 2), std::runtime_error);
 }
 
 TEST(OnnxModel, MissingModelThrows) {

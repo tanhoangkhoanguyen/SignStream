@@ -1,20 +1,11 @@
 #include "signstream/vision/hand_tracker.h"
 
 #include <algorithm>
-#include <array>
 
 #include "signstream/vision/dedup.h"
 #include "signstream/vision/roi.h"
 
 namespace signstream {
-namespace {
-
-// xmin, ymin, xmax, ymax of the rect, rotation ignored (rectangle_util.cc ToRectangle).
-std::array<float, 4> bounds_box(const RotatedRect& r) {
-    return {r.cx - r.w / 2, r.cy - r.h / 2, r.cx + r.w / 2, r.cy + r.h / 2};
-}
-
-}  // namespace
 
 HandTracker::HandTracker(const std::filesystem::path& models_dir, int threads)
     : detector_(models_dir / "hand_detector.onnx", threads),

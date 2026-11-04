@@ -1,9 +1,10 @@
-"""Download MediaPipe's hand landmarker and its test photos into models/ (not versioned).
+"""Download MediaPipe's models and test photos into models/ (not versioned).
 
     uv run python -m signstream.hands.get_models
 
-The .task file is a zip of the palm detector and the landmark model; the C++
-extractor converts the same two models to ONNX.
+The hand landmarker .task is a zip of the palm detector and the landmark model;
+the C++ extractor converts the same two models to ONNX. The pose landmarker's
+detector finds people for multi-person tracking (#67).
 """
 
 import hashlib
@@ -26,6 +27,17 @@ TEST_IMAGES = {
     "left_hands.jpg": "240c082e80128ff1ca8a83ce645e2ba4d8bc30f0967b7991cf5fa375bab489e1",
 }
 IMAGE_URL = "https://storage.googleapis.com/mediapipe-assets/"
+# Only its person detector is used. The lite bundle: smallest download.
+POSE_LANDMARKER = MODELS_DIR / "pose_landmarker_lite.task"
+POSE_URL = ("https://storage.googleapis.com/mediapipe-models/pose_landmarker/"
+            "pose_landmarker_lite/float16/1/pose_landmarker_lite.task")
+POSE_SHA256 = "59929e1d1ee95287735ddd833b19cf4ac46d29bc7afddbbf6753c459690d574a"
+# Photos of people: pose.jpg first (tests/hands/test_pose_onnx.py); a man showing
+# both hands, for the per-person palm crops (#67).
+POSE_IMAGES = {
+    "pose.jpg": "c8a830ed683c0276d713dd5aeda28f415f10cd6291972084a40d0d8b934ed62b",
+    "male_full_height_hands.jpg": "8a7fe5be8b90d6078b09913ca28f7e5d342f8d3cde856ab4e3327d2970b887f8",
+}
 
 
 def sha256(path: Path) -> str:
@@ -54,9 +66,11 @@ def fetch(url: str, path: Path, expected: str) -> bool:
 
 
 def main() -> int:
-    downloaded = fetch(URL, HAND_LANDMARKER, SHA256)
-    print(f"{'downloaded' if downloaded else 'up to date'}: {HAND_LANDMARKER}")
-    for name, expected in TEST_IMAGES.items():
+    for url, path, expected in ((URL, HAND_LANDMARKER, SHA256),
+                                (POSE_URL, POSE_LANDMARKER, POSE_SHA256)):
+        downloaded = fetch(url, path, expected)
+        print(f"{'downloaded' if downloaded else 'up to date'}: {path}")
+    for name, expected in {**TEST_IMAGES, **POSE_IMAGES}.items():
         fetch(IMAGE_URL + name, MODELS_DIR / name, expected)
     return 0
 

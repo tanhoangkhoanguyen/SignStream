@@ -118,8 +118,7 @@ def take(image: np.ndarray) -> list[np.ndarray]:
     """15 frames both languages make exactly: the photo moving by whole pixels
     (tracked), 2 black frames (both hands lost), moving again (found), its left
     half black (one hand lost), then whole twice (found while one is tracked:
-    its palm scores below the tracked hand's, so the tracked palm must be
-    dropped by IoU before keeping num_hands)."""
+    both palms are kept and the tracked ROI, overlapping one, is dropped)."""
     def shifted(dx: int, dy: int) -> np.ndarray:
         out = np.zeros_like(image)
         out[dy:, dx:] = image[:image.shape[0] - dy, :image.shape[1] - dx]

@@ -20,19 +20,11 @@ void HandTracker::track(const cv::Mat& bgr, std::vector<DetectedHand>& out, Stag
         decode_palms(detector_.raw_boxes(), detector_.raw_scores(), anchors_, detector_.run(bgr),
                      kMinDetection, palms_);
         weighted_nms(palms_, kNumHands);
-        // Palms first; a tracked ROI joins unless it overlaps one (docs/FORMAT.md).
         rois_.clear();
         for (const Palm& palm : palms_) {
             rois_.push_back(palm_roi(palm));
         }
-        const std::size_t n = rois_.size();
-        for (const RotatedRect& t : tracked_) {
-            if (std::none_of(rois_.begin(), rois_.begin() + n, [&](const RotatedRect& r) {
-                    return iou(bounds_box(r), bounds_box(t)) > kMinTracking;
-                })) {
-                rois_.push_back(t);
-            }
-        }
+        add_tracked(rois_, 0, tracked_, kMinTracking);
         rois_.resize(std::min(rois_.size(), kNumHands));
         if (times) {
             start = times->add(StageTimes::kPalm, start);

@@ -1,7 +1,9 @@
 #include "signstream/vision/player_hands.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
+#include <span>
 
 #include "signstream/vision/dedup.h"
 #include "signstream/vision/roi.h"
@@ -23,35 +25,36 @@ void PlayerHands::track(const cv::Mat& bgr, std::span<TrackedPerson> people, Sta
         if (!p.player) {
             continue;
         }
-        for (std::size_t h = 0; h < p.hands; ++h) {
-            rois_.push_back(landmarks_roi(p.found[h].points));
-            owners_.push_back(i);
-        }
-        if (p.hands < kNumHands) {
+        if (p.hands < kNumHands) {  // ROIs after the palm search
             poses_.push_back(p.pose);
             searched_.push_back(i);
+            continue;
+        }
+        for (const DetectedHand& hand : p.found) {
+            rois_.push_back(landmarks_roi(hand.points));
+            owners_.push_back(i);
         }
     }
     if (!poses_.empty()) {
         ++palm_runs_;
         palms_.detect(bgr, poses_, found_);
-        // HandAssociation per player: a palm joins unless it overlaps one of the
-        // player's ROIs, up to kNumHands (which keeps found in bounds).
-        for (const PersonPalm& palm : found_) {
-            const std::size_t owner = searched_[palm.person];
-            const RotatedRect roi = palm_roi(palm.palm);
-            std::size_t count = 0;
-            bool tracked = false;
-            for (std::size_t k = 0; k < rois_.size(); ++k) {
-                if (owners_[k] == owner) {
-                    ++count;
-                    tracked = tracked || iou(bounds_box(rois_[k]), bounds_box(roi)) > kMinTracking;
+        // Per player: palms first, then tracked ROIs (as HandTracker), up to
+        // kNumHands (which keeps found in bounds).
+        std::array<RotatedRect, kNumHands> tracked;
+        for (std::size_t j = 0; j < searched_.size(); ++j) {
+            const TrackedPerson& p = people[searched_[j]];
+            const std::size_t first = rois_.size();
+            for (const PersonPalm& palm : found_) {
+                if (palm.person == j) {
+                    rois_.push_back(palm_roi(palm.palm));
                 }
             }
-            if (!tracked && count < kNumHands) {
-                rois_.push_back(roi);
-                owners_.push_back(owner);
+            for (std::size_t h = 0; h < p.hands; ++h) {
+                tracked[h] = landmarks_roi(p.found[h].points);
             }
+            add_tracked(rois_, first, std::span(tracked).first(p.hands), kMinTracking);
+            rois_.resize(std::min(rois_.size(), first + kNumHands));
+            owners_.resize(rois_.size(), searched_[j]);
         }
         if (times) {
             start = times->add(StageTimes::kPalm, start);

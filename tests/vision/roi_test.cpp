@@ -6,6 +6,7 @@
 #include <array>
 #include <numbers>
 #include <utility>
+#include <vector>
 
 #include "golden.h"
 
@@ -69,6 +70,17 @@ std::array<float, kLandmarks * 3> upright_hand(float dx = 0) {
 }
 
 // Values from python/signstream/hands/hands_onnx.py landmarks_roi on the same hands.
+// Palm ROIs from first on; another player's ROI before first. 100 px squares:
+// 20 px apart overlap by IoU 0.67, 30 px by 0.54, 300 px not at all.
+TEST(AddTracked, DropsATrackedRoiOverlappingANewPalmOnly) {
+    const RotatedRect other{100, 100, 100, 100}, palm{400, 100, 100, 100};
+    std::vector<RotatedRect> rois = {other, palm};
+    const std::vector<RotatedRect> tracked = {{420, 100, 100, 100}, {130, 100, 100, 100}};
+    add_tracked(rois, 1, tracked, 0.5f);
+    ASSERT_EQ(rois.size(), 3u);
+    EXPECT_EQ(rois[2].cx, 130);
+}
+
 TEST(LandmarksRoi, BoundsTheTrackPointsSquaredScaledAndShifted) {
     // Bounds x 65..135, y 100..200: center (100, 150), 70 x 100; side 2 x 100,
     // moved 0.1 x 100 up.

@@ -80,6 +80,16 @@ TEST(PlayerHands, TracksEachPlayersHandsSearchingPalmsOnlyWhenMissing) {
     EXPECT_EQ(hands.palm_runs(), 3u);
     EXPECT_EQ(track(gone), expected);
     EXPECT_EQ(hands.palm_runs(), 4u);
+
+    // A tracked hand the palm search misses (the right man's crop moved off the
+    // frame) stays his.
+    const std::size_t right = std::find(tiles.begin(), tiles.end(), 2) - tiles.begin();
+    people[right].hands = 1;
+    for (std::size_t k = 1; k < people[right].pose.keypoints.size(); k += 2) {
+        people[right].pose.keypoints[k] += 4.0f * frame.rows;
+    }
+    expected.at(right) = 1;
+    EXPECT_EQ(track(gone), expected);
 }
 
 }  // namespace

@@ -378,14 +378,16 @@ class HandPipeline:
     def track(self, image: np.ndarray) -> list[tuple[np.ndarray, float, float]]:
         """As __call__, in VIDEO mode: the hands found in the last frame give
         their ROIs, and the palm detector runs only while fewer than num_hands
-        are tracked. A detected palm is added unless its ROI overlaps a kept
-        one by IoU > min_tracking (bounds, rotation ignored)."""
+        are tracked. Then the palms come first and a tracked ROI is added unless
+        it overlaps one by IoU > min_tracking (bounds, rotation ignored).
+        MediaPipe does it the other way round, which drops a hand touching a
+        tracked one (their ROIs overlap by up to 0.69 IoU)."""
         rois = list(self.tracked)
         if len(rois) < self.num_hands:
-            for roi in self.palm_rois(image):
-                boxes = np.array([bounds_box(r) for r in rois]).reshape(-1, 4)
-                if not (iou(bounds_box(roi), boxes) > self.min_tracking).any():
-                    rois.append(roi)
+            rois = self.palm_rois(image)
+            boxes = np.array([bounds_box(r) for r in rois]).reshape(-1, 4)
+            rois += [t for t in self.tracked
+                     if not (iou(bounds_box(t), boxes) > self.min_tracking).any()]
         hands = self.landmarks(image, rois[:self.num_hands])
         self.tracked = [landmarks_roi(hand[0]) for hand in hands]
         return hands

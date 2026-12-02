@@ -18,11 +18,12 @@ namespace signstream {
 inline constexpr std::size_t kNumHands = 2;
 inline constexpr float kMinDetection = 0.5f;  // palm score
 inline constexpr float kMinPresence = 0.5f;   // landmark model's hand presence
-inline constexpr float kMinTracking = 0.5f;   // IoU above which a palm is a tracked hand
+inline constexpr float kMinTracking = 0.5f;   // IoU above which a tracked hand is a palm's
 
 // MediaPipe's HandLandmarker in VIDEO mode (python/signstream/hands/hands_onnx.py,
 // HandPipeline.track): hands found in the last frame give this frame's ROIs, and
-// the palm detector runs only while fewer than kNumHands are tracked.
+// the palm detector runs only while fewer than kNumHands are tracked. Unlike
+// MediaPipe, its palms then come first (docs/FORMAT.md).
 class HandTracker {
 public:
     // models_dir holds hand_detector.onnx and hand_landmarks_detector.onnx.

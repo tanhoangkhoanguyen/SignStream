@@ -355,3 +355,30 @@ def test_pipeline_deduplicates_hands(monkeypatch):
     detector = FakeDetector((100, 3.0, 0), (1900, 2.0, 0))
     hands = HandPipeline(detector, FakePresenceModel([0.9, 0.8]))(np.zeros((480, 640, 3), np.uint8))
     assert [h[1] for h in hands] == pytest.approx([0.9])
+
+def tracking_pipeline(tracked, palms):
+    """A pipeline whose palm detector finds palms and whose landmark model
+    returns each ROI's center as a hand; it tracks tracked."""
+    pipe = HandPipeline(None, None)
+    pipe.palm_rois = lambda image: list(palms)
+    pipe.landmarks = lambda image, rois: [(np.full((21, 3), [r.cx, r.cy, 0]), 1.0, 1.0)
+                                          for r in rois]
+    pipe.tracked = list(tracked)
+    return pipe
+
+
+def centers(hands):
+    return [h[0][0, 0] for h in hands]
+
+
+def test_track_keeps_a_palm_touching_the_tracked_hand():
+    # The other hand's ROI overlaps the tracked one by IoU 0.67 (> min_tracking).
+    hand, other = RotatedRect(100, 100, 100, 100), RotatedRect(120, 100, 100, 100)
+    hands = tracking_pipeline([hand], [hand, other]).track(None)
+    assert centers(hands) == [100, 120]
+
+
+def test_track_keeps_a_tracked_hand_the_detector_misses():
+    hand, far = RotatedRect(100, 100, 100, 100), RotatedRect(400, 100, 100, 100)
+    hands = tracking_pipeline([hand], [far]).track(None)
+    assert centers(hands) == [400, 100]

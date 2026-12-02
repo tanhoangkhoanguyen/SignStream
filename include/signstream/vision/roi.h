@@ -1,6 +1,9 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
+#include <span>
+#include <vector>
 
 #include "signstream/vision/crop.h"
 #include "signstream/frame.h"
@@ -24,6 +27,12 @@ RotatedRect palm_roi(const Palm& palm);
 
 // xmin, ymin, xmax, ymax of the rect, rotation ignored (rectangle_util.cc ToRectangle).
 std::array<float, 4> bounds_box(const RotatedRect& r);
+
+// Hand association, palms first (docs/FORMAT.md): with the new palms' ROIs in
+// rois[first, end), appends each tracked ROI that overlaps none of them by
+// IoU > max_iou (bounds).
+void add_tracked(std::vector<RotatedRect>& rois, std::size_t first,
+                 std::span<const RotatedRect> tracked, float max_iou);
 
 // Hand landmarks (x, y, z per landmark) in frame pixels -> ROI for the next
 // frame in VIDEO mode (python/signstream/hands/hands_onnx.py, landmarks_roi).

@@ -21,6 +21,18 @@ std::array<float, 4> bounds_box(const RotatedRect& r) {
     return {r.cx - r.w / 2, r.cy - r.h / 2, r.cx + r.w / 2, r.cy + r.h / 2};
 }
 
+void add_tracked(std::vector<RotatedRect>& rois, std::size_t first,
+                 std::span<const RotatedRect> tracked, float max_iou) {
+    const auto begin = static_cast<std::ptrdiff_t>(first), end = std::ssize(rois);
+    for (const RotatedRect& t : tracked) {
+        const std::array<float, 4> box = bounds_box(t);
+        if (std::none_of(rois.begin() + begin, rois.begin() + end,
+                         [&](const RotatedRect& r) { return iou(bounds_box(r), box) > max_iou; })) {
+            rois.push_back(t);
+        }
+    }
+}
+
 RotatedRect transform_rect(const RotatedRect& rect, float scale, float shift_y) {
     const float c = std::cos(rect.rotation), s = std::sin(rect.rotation);
     const float side = std::max(rect.w, rect.h) * scale;

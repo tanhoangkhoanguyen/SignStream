@@ -16,6 +16,8 @@ A mirrored source (e.g. a selfie video) must be un-mirrored first.
 MediaPipe hand landmarker (`models/hand_landmarker.task`, from
 `python/signstream/hands/get_models.py`) in VIDEO mode: `num_hands = 2`, detection, presence and
 tracking confidence all 0.5. Frame `i` has timestamp `round(i × 1000 / fps)` ms.
+One change: while a hand is missing, new palms take priority over the tracked hand,
+so a hand touching the tracked one is not dropped (`HandPipeline.track`).
 
 ## Per-frame tensor
 

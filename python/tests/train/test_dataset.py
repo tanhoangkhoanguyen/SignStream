@@ -1,4 +1,4 @@
-"""Tests for dataset: loading a split, manual cleaning, batching."""
+"""Tests for dataset: loading takes, manual cleaning, CV folds, batching."""
 
 import csv
 
@@ -10,7 +10,7 @@ from signstream.data.clean import EXPORTED, image_path
 from signstream.data.labels import LABELS
 from signstream.etl.features import N_FEATURES, normalize
 from signstream.etl.shards import ShardWriter
-from signstream.train.dataset import batches, load_split
+from signstream.train.dataset import batches, cv_folds, load_takes, read_manifest
 
 @pytest.fixture
 def data(tmp_path):
@@ -33,34 +33,29 @@ def data(tmp_path):
     return tmp_path, takes
 
 
-def paths(root):
-    return root / "manifest.csv", root / "landmarks", root / "review"
+def load(root, split):
+    rows = [r for r in read_manifest(root / "manifest.csv") if r["split"] == split]
+    return load_takes(rows, root / "landmarks", root / "review")
 
 
-def test_load_split_keeps_needed_frames_in_manifest_order(data):
+def test_load_takes_keeps_needed_frames_in_row_order(data):
     root, takes = data
-    X, y = load_split("train", *paths(root))
+    X, y, take = load(root, "train")
     nue, idle = takes["self/nue/s1_000"][2], takes["self/idle/s1_003"][2]
     expected = np.concatenate([normalize(nue[1:]), normalize(idle)])  # nue drops frame 0
-    assert X.dtype == torch.float32 and y.dtype == torch.int64
+    assert X.dtype == torch.float32 and y.dtype == take.dtype == torch.int64
     np.testing.assert_array_equal(X.numpy(), expected)
     np.testing.assert_array_equal(y.numpy(), [LABELS.index("nue")] * 2 + [LABELS.index("idle")] * 6)
+    np.testing.assert_array_equal(take.numpy(), [0] * 2 + [1] * 6)
 
 
-@pytest.mark.parametrize("split, take_id", [("val", "self/nue/s1_001"), ("test", "self/nue/s1_002")])
-def test_load_split_only_takes_of_that_split(data, split, take_id):
-    root, takes = data
-    X, _ = load_split(split, *paths(root))
-    np.testing.assert_array_equal(X.numpy(), normalize(takes[take_id][2][1:]))
-
-
-def test_load_split_empty(data):
+def test_load_takes_empty(data):
     root, _ = data
-    X, y = load_split("missing", *paths(root))
-    assert X.shape == (0, N_FEATURES) and y.shape == (0,)
+    X, y, take = load(root, "missing")
+    assert X.shape == (0, N_FEATURES) and y.shape == take.shape == (0,)
 
 
-def test_load_split_drops_deleted_images_of_exported_takes_only(data):
+def test_load_takes_drops_deleted_images_of_exported_takes_only(data):
     root, takes = data
     review = root / "review"
     nue, idle = "self/nue/s1_000", "self/idle/s1_003"
@@ -69,9 +64,22 @@ def test_load_split_drops_deleted_images_of_exported_takes_only(data):
         image_path(review, nue, i).touch()
     image_path(review, nue, 1).unlink()
     (review / EXPORTED).write_text(nue + "\n", encoding="utf-8")  # idle not exported
-    X, _ = load_split("train", *paths(root))
+    X, _, take = load(root, "train")
     expected = np.concatenate([normalize(takes[nue][2][[2]]), normalize(takes[idle][2])])
     np.testing.assert_array_equal(X.numpy(), expected)
+    np.testing.assert_array_equal(take.numpy(), [0] + [1] * 6)
+
+
+def test_cv_folds_val_is_fold_0_and_train_takes_rotate_per_label():
+    rows = [{"take_id": str(i), "label": label, "split": split} for i, (label, split) in enumerate(
+        [("nue", "train"), ("idle", "train"), ("nue", "val"), ("nue", "train"),
+         ("idle", "val"), ("nue", "train"), ("nue", "train"), ("idle", "train")])]
+    assert cv_folds(rows).tolist() == [1, 1, 0, 2, 0, 3, 1, 2]
+
+
+def test_cv_folds_refuses_test_takes():
+    with pytest.raises(ValueError, match="test"):
+        cv_folds([{"take_id": "t", "label": "nue", "split": "test"}])
 
 
 def samples(n=10):

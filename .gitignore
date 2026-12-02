@@ -19,6 +19,7 @@ data/*
 !data/manifest_report.txt
 models/*
 !models/.gitkeep
+runs/
 *.npy
 !python/tests/golden/*.npy
 *.mp4

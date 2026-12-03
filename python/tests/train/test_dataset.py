@@ -33,9 +33,9 @@ def data(tmp_path):
     return tmp_path, takes
 
 
-def load(root, split):
+def load(root, split, clean=True):
     rows = [r for r in read_manifest(root / "manifest.csv") if r["split"] == split]
-    return load_takes(rows, root / "landmarks", root / "review")
+    return load_takes(rows, root / "landmarks", root / "review", clean)
 
 
 def test_load_takes_keeps_needed_frames_in_row_order(data):
@@ -68,6 +68,8 @@ def test_load_takes_drops_deleted_images_of_exported_takes_only(data):
     expected = np.concatenate([normalize(takes[nue][2][[2]]), normalize(takes[idle][2])])
     np.testing.assert_array_equal(X.numpy(), expected)
     np.testing.assert_array_equal(take.numpy(), [0] + [1] * 6)
+    X, _, _ = load(root, "train", clean=False)  # raw: every frame
+    np.testing.assert_array_equal(X.numpy(), np.concatenate([normalize(takes[nue][2]), normalize(takes[idle][2])]))
 
 
 def test_cv_folds_val_is_fold_0_and_train_takes_rotate_per_label():

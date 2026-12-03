@@ -18,19 +18,21 @@ def read_manifest(manifest: Path = MANIFEST) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def load_takes(rows: list[dict], landmarks: Path = LANDMARKS_DIR,
-               review_dir: Path = REVIEW_DIR) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+def load_takes(rows: list[dict], landmarks: Path = LANDMARKS_DIR, review_dir: Path = REVIEW_DIR,
+               clean: bool = True) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Kept frames of the given takes, normalized once, in row order.
 
     Returns X (N, 170) float32, y (N,) int64 = index in LABELS, take (N,) int64 =
     index in rows. Kept = has the hands the sign needs and, for exported takes,
-    its review image was not deleted. One sample = one frame.
+    its review image was not deleted; clean=False keeps every frame (raw).
+    One sample = one frame.
     """
-    store, reviewed = LandmarkStore(landmarks), reviewed_frames(review_dir)
+    store = LandmarkStore(landmarks)
+    reviewed = reviewed_frames(review_dir) if clean else {}
     xs, counts = [np.empty((0, N_FEATURES), np.float32)], []
     for r in rows:
         frames = store.load_take(r["take_id"])
-        keep = keep_frames(frames, r["label"])
+        keep = keep_frames(frames, r["label"]) if clean else slice(None)
         if r["take_id"] in reviewed:
             keep &= np.isin(np.arange(len(frames)), reviewed[r["take_id"]])
         xs.append(normalize(frames[keep]))

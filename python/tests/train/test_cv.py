@@ -5,7 +5,7 @@ import torch
 
 from signstream.data.labels import LABELS
 from signstream.etl.features import N_FEATURES
-from signstream.train.cv import cross_validate, summarize
+from signstream.train.cv import cross_validate, read_config, summarize
 from signstream.train.fit import Config
 
 C = len(LABELS)
@@ -32,3 +32,10 @@ def test_summarize():
     s = summarize(runs)
     assert s["accuracy"]["mean"] == pytest.approx(0.925) and s["accuracy"]["std"] == pytest.approx(0.0957, abs=1e-4)
     assert s["recall"]["nue"] == s["accuracy"] and s["idle_precision"]["mean"] == pytest.approx(0.075)
+
+
+def test_read_config_takes_the_first_seed(tmp_path):
+    (tmp_path / "config.json").write_text(
+        '{"hidden": [8, 4], "dropout": 0.5, "lr": 0.01, "batch_size": 16, "epochs": 7, '
+        '"patience": 2, "seeds": [3, 4], "folds": 4}', encoding="utf-8")
+    assert read_config(tmp_path) == Config((8, 4), 0.5, 0.01, 16, 7, 2, seed=3)

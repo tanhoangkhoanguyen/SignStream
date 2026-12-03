@@ -9,6 +9,7 @@ import json
 import statistics
 import sys
 from dataclasses import asdict, fields, replace
+from pathlib import Path
 
 import torch
 
@@ -44,6 +45,13 @@ def summarize(runs: list[dict]) -> dict:
     return {"accuracy": stat([r["accuracy"] for r in runs]),
             "recall": {l: stat([r["recall"][l] for r in runs]) for l in LABELS},
             "idle_precision": stat([r["precision"]["idle"] for r in runs])}
+
+
+def read_config(out: Path) -> Config:
+    """Config that main() saved to out, with the first seed."""
+    config = json.loads((out / "config.json").read_text(encoding="utf-8"))
+    seeds, _ = config.pop("seeds"), config.pop("folds")
+    return Config(**config | {"hidden": tuple(config["hidden"]), "seed": seeds[0]})
 
 
 def main(argv=None) -> int:

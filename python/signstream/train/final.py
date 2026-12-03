@@ -12,9 +12,9 @@ import sys
 import torch
 
 from signstream.data.labels import LABELS
-from signstream.train.cv import RUNS_DIR
+from signstream.train.cv import RUNS_DIR, read_config
 from signstream.train.dataset import load_takes, read_manifest
-from signstream.train.fit import Config, fit
+from signstream.train.fit import fit
 from signstream.train.metrics import confusion, scores
 
 IDLE = LABELS.index("idle")
@@ -37,9 +37,7 @@ def main(argv=None) -> int:
     if (out / "test.json").exists():
         p.error(f"{out} is already tested")  # the test runs once
 
-    config = json.loads((out / "config.json").read_text(encoding="utf-8"))
-    seeds, _ = config.pop("seeds"), config.pop("folds")
-    cfg = Config(**config | {"hidden": tuple(config["hidden"]), "seed": seeds[0]})
+    cfg = read_config(out)
     rows = read_manifest()
     split = lambda s: [r for r in rows if r["split"] == s]
     model, losses = fit(*load_takes(split("train"))[:2], cfg, load_takes(split("val"))[:2])

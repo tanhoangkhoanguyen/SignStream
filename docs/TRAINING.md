@@ -48,7 +48,8 @@ are near-identical, so a frame-level split would leak.
 
 Model selection: 4-fold cross-validation by take over the non-test 80% (each
 fold validates on 20% of the takes; the manifest's val split is one fold).
-Then retrain on all non-test takes and run the test once, at the end.
+The final model trains on the train split with early stopping on val; the
+test runs once, at the end.
 
 ## 6. Model
 

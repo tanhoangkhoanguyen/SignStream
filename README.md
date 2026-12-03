@@ -97,6 +97,18 @@ Takes go to `data/raw/self/<label>/<session>_<idx>.mkv` (lossless HuffYUV,
 local only). Re-running continues the numbering and never overwrites. A take
 below 28 fps is dropped (usually too little light).
 
+## Training
+
+See [docs/TRAINING.md](docs/TRAINING.md); results in [bench/models.md](bench/models.md).
+Each step writes to `runs/<name>/` (local only):
+
+```sh
+uv run python -m signstream.train.cv --name <run>      # 4-fold CV by take x 3 seeds; never loads test
+uv run python -m signstream.train.final --name <run>   # final model (train, early stop on val), test once
+uv run python -m signstream.train.export --name <run>  # -> models/classifier.onnx, parity checked
+uv run python -m signstream.train.swap_rate            # hand-slot swaps per label and split
+```
+
 ## References
 
 - Boháček & Hrúz, [Sign Pose-based Transformer for Word-level Sign Language Recognition](https://openaccess.thecvf.com/content/WACV2022W/HADCV/html/Bohacek_Sign_Pose-Based_Transformer_for_Word-Level_Sign_Language_Recognition_WACVW_2022_paper.html), WACV Workshops 2022

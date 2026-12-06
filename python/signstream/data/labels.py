@@ -1,4 +1,4 @@
-"""Class labels. Must match the Labels table in data/PROTOCOL.md."""
+"""Class labels. Must match the Labels table in data/PROTOCOL.md and include/signstream/labels.h."""
 
 LABELS = (
     "unlimited_void",

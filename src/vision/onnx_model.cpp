@@ -88,6 +88,12 @@ OnnxModel::OnnxModel(const std::filesystem::path& path, int threads, std::size_t
     }
 }
 
+std::string OnnxModel::metadata(const char* key) const {
+    Ort::AllocatorWithDefaultOptions alloc;
+    const auto value = session_.GetModelMetadata().LookupCustomMetadataMapAllocated(key, alloc);
+    return value ? value.get() : "";
+}
+
 void OnnxModel::run(std::size_t n) {
     if (n == 0 || n > bindings_.size()) {
         throw std::out_of_range("batch outside 1..max_batch");

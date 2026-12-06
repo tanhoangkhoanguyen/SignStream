@@ -3,9 +3,14 @@
 Real-time hand-sign recognition (Jujutsu Kaisen domain expansions and summons) built as a
 C++ inference pipeline. An offline ETL turns videos into normalized hand-landmark
 tensors using multithreaded decode and batched ONNX Runtime inference, benchmarked
-against a Python/MediaPipe baseline. A PyTorch sequence model is trained on those
+against a Python/MediaPipe baseline. A PyTorch per-frame MLP is trained on those
 tensors and exported to ONNX. A low-latency C++ app then runs the same normalization
 code on webcam frames, so training and serving share one preprocessing path.
+
+On the 75 recorded takes (45,000 frames, one laptop CPU), the C++ extractor is
+4.0x faster than the Python/MediaPipe flow (697 s vs 2798 s, median), and the model
+trained on its landmarks scores 96.3% vs 88.0% on raw test frames
+([bench/parity.md](bench/parity.md)).
 
 ## Layout
 

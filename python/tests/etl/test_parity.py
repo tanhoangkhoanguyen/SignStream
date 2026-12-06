@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from signstream.etl.parity import compare
+from signstream.etl.parity import compare, summarize
 
 
 def take(T=4, seed=0):
@@ -31,3 +31,11 @@ def test_compare():
 def test_compare_refuses_different_frame_counts():
     with pytest.raises(ValueError, match=r"Python 4, C\+\+ 3"):
         compare(take(4), take(3))
+
+
+def test_summarize_pools_takes():
+    r = lambda agree, err, two, swapped: {"slots": 10, "agree": agree, "error": np.array(err),
+                                          "two_hand": two, "swapped": swapped}
+    s = summarize([r(10, [1.0, 2.0], 3, 2), r(8, [3.0], 4, 1)])
+    assert (s["takes"], s["agree"], s["two_hand"], s["swapped"]) == (2, 0.9, 7, 3)
+    assert s["mean"] == 2 and s["p95"] == pytest.approx(2.9)

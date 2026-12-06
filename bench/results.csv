@@ -10,3 +10,7 @@ issue,date,config,takes,frames,runs,wall_s,decode_ms_per_frame,palm_ms_per_frame
 28,2026-10-24,8 workers x 1 ORT thread,24,2160,3,22.35,,,,666,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
 28,2026-10-24,10 workers x 1 ORT thread,24,2160,3,23.77,,,,808,synthetic HuffYUV 640x480 takes (half one-hand); medians; AC power
 28,2026-10-24,6 workers x 2 ORT threads (chosen),16,1440,2,16.07,,,,524,peak RAM check over a shorter run
+31,2026-12-06,Python: MediaPipe VIDEO mode one process,75,45000,2,2797.80,,,,,real takes (s1 600 frames each); runs 2912 and 2684 s; AC power
+31,2026-12-06,C++ + ONNX: 6 workers x 2 ORT threads,75,45000,3,696.51,,,,,real takes (s1 600 frames each); median of 1025 / 697 / 569 s; AC power
+44,2026-12-06,Python: MediaPipe VIDEO mode one process,13,7800,1,521.80,0.89,,,,one take per label; MediaPipe (palm + landmark) 64.93 ms/frame = 97.8%; AC power
+44,2026-12-06,C++ + ONNX: 6 workers x 2 ORT threads,13,7800,1,102.88,0.15,6.56,58.91,,one take per label; stage times summed over workers; AC power

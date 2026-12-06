@@ -42,8 +42,8 @@ protected:
 
     // Index of each frame returned, from its gray level.
     template <class D = Decoder>
-    std::vector<int> decode(int stride) const {
-        D decoder(path_, stride);
+    std::vector<int> decode() const {
+        D decoder(path_);
         std::this_thread::sleep_for(std::chrono::milliseconds(50));  // a PrefetchDecoder fills up
         std::vector<int> frames;
         cv::Mat frame;
@@ -58,17 +58,10 @@ protected:
 };
 
 TEST_F(DecoderTest, ReadsEveryFrameInOrder) {
-    EXPECT_EQ(decode(1), (std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
+    EXPECT_EQ(decode(), (std::vector<int>{0, 1, 2, 3, 4, 5, 6}));
     Decoder decoder(path_);
     EXPECT_EQ(decoder.frame_count(), kFrames);
     EXPECT_DOUBLE_EQ(decoder.fps(), kFps);
-}
-
-TEST_F(DecoderTest, StrideKeepsEveryNthFrameFromTheFirst) {
-    EXPECT_EQ(decode(2), (std::vector<int>{0, 2, 4, 6}));  // ceil(7 / 2)
-    EXPECT_EQ(decode(3), (std::vector<int>{0, 3, 6}));
-    EXPECT_EQ(decode(7), (std::vector<int>{0}));
-    EXPECT_EQ(decode(8), (std::vector<int>{0}));
 }
 
 TEST_F(DecoderTest, NextReusesTheCallersBuffer) {
@@ -81,9 +74,9 @@ TEST_F(DecoderTest, NextReusesTheCallersBuffer) {
 }
 
 TEST_F(DecoderTest, StaysAtTheEnd) {
-    Decoder decoder(path_, 3);
+    Decoder decoder(path_);
     cv::Mat frame;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < kFrames; ++i) {
         ASSERT_TRUE(decoder.next(frame));
     }
     EXPECT_FALSE(decoder.next(frame));
@@ -92,23 +85,20 @@ TEST_F(DecoderTest, StaysAtTheEnd) {
 
 TEST_F(DecoderTest, RejectsBadInput) {
     EXPECT_THROW(Decoder(path_ + ".missing"), std::runtime_error);
-    EXPECT_THROW(Decoder(path_, 0), std::invalid_argument);
 }
 
 // More frames than the queue holds: the thread must wait for the reader, not
 // overwrite unread frames, and stop when the reader leaves early.
 TEST_F(DecoderTest, PrefetchGivesTheSameFrames) {
     static_assert(kFrames > kPrefetchFrames);
-    EXPECT_EQ(decode<PrefetchDecoder>(1), decode(1));
-    EXPECT_EQ(decode<PrefetchDecoder>(2), decode(2));
-    PrefetchDecoder early(path_, 1);
+    EXPECT_EQ(decode<PrefetchDecoder>(), decode());
+    PrefetchDecoder early(path_);
     cv::Mat frame;
     ASSERT_TRUE(early.next(frame));
-    EXPECT_THROW(PrefetchDecoder(path_ + ".missing", 1), std::runtime_error);
+    EXPECT_THROW(PrefetchDecoder(path_ + ".missing"), std::runtime_error);
 }
 
 TEST(CameraDecoderTest, RejectsBadInput) {
-    EXPECT_THROW(Decoder(0, 0), std::invalid_argument);  // before opening the camera
     EXPECT_THROW(Decoder(99), std::runtime_error);
 }
 

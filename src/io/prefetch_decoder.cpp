@@ -4,8 +4,8 @@
 
 namespace signstream {
 
-PrefetchDecoder::PrefetchDecoder(const std::string& path, int stride)
-    : decoder_(path, stride), slots_(kPrefetchFrames), thread_([this] { decode(); }) {}
+PrefetchDecoder::PrefetchDecoder(const std::string& path)
+    : decoder_(path), slots_(kPrefetchFrames), thread_([this] { decode(); }) {}
 
 PrefetchDecoder::~PrefetchDecoder() {
     {

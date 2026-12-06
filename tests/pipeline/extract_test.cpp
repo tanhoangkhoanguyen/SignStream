@@ -62,7 +62,7 @@ TEST(ExtractTake, MatchesPythonGoldenFrames) {
     std::size_t first = 0;
     for (std::size_t p = 0; p < photos.size(); ++p) {
         const std::string path = write_take(photos[p], "extract_" + std::to_string(p));
-        extract_take(path, 1, tracker, frames);
+        extract_take(path, tracker, frames);
         fs::remove(path);
         const std::size_t length = golden_take(photos[p]).size();
         ASSERT_EQ(frames.size(), length * kFrameFloats);
@@ -89,7 +89,7 @@ TEST(ExtractTakes, EveryTakeMatchesPythonGolden) {
         takes.push_back({std::to_string(i), paths[i % 2]});
     }
     std::vector<int> calls(takes.size());
-    extract_takes(takes, 1, kModels, [&](const Take& take, const std::vector<float>& frames) {
+    extract_takes(takes, kModels, [&](const Take& take, const std::vector<float>& frames) {
         const int i = std::stoi(take.id);
         ++calls[i];
         ASSERT_EQ(frames.size(), golden_take(photos[i % 2]).size() * kFrameFloats);
@@ -100,22 +100,21 @@ TEST(ExtractTakes, EveryTakeMatchesPythonGolden) {
     }
     EXPECT_EQ(calls, std::vector<int>(takes.size(), 1));
     const std::vector<Take> missing = {{"0", paths[0] + ".missing"}};
-    EXPECT_THROW(extract_takes(missing, 1, kModels, [](const Take&, const std::vector<float>&) {}),
+    EXPECT_THROW(extract_takes(missing, kModels, [](const Take&, const std::vector<float>&) {}),
                  std::runtime_error);  // on the caller's thread, not std::terminate
 }
 
-TEST(ExtractTake, KeepsEveryStrideFrame) {
+TEST(ExtractTake, TimesEveryStage) {
     const std::vector<cv::Mat> photos = golden_photos();
     if (photos.empty() || !fs::is_regular_file(kModels / "hand_detector.onnx")) {
         GTEST_SKIP() << "run signstream.hands.get_models and convert_models (README)";
     }
     HandTracker tracker(kModels);
     std::vector<float> frames;
-    const std::string path = write_take(photos[0], "extract_stride");
+    const std::string path = write_take(photos[0], "extract_times");
     StageTimes times;
-    extract_take(path, 4, tracker, frames, &times);
+    extract_take(path, tracker, frames, &times);
     fs::remove(path);
-    EXPECT_EQ(frames.size(), 4 * kFrameFloats);  // frames 0, 4, 8, 12 of 15
     for (const StageTimes::Stage s : {StageTimes::kDecode, StageTimes::kPalm, StageTimes::kLandmark}) {
         EXPECT_GT(times.seconds(s), 0) << "stage " << s;  // --profile sees every stage
     }

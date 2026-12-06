@@ -14,10 +14,10 @@
 
 namespace signstream {
 
-void extract_take(const std::string& path, int stride, HandTracker& tracker,
-                  std::vector<float>& out, StageTimes* times) {
+void extract_take(const std::string& path, HandTracker& tracker, std::vector<float>& out,
+                  StageTimes* times) {
     auto start = times ? StageTimes::Clock::now() : StageTimes::Clock::time_point{};
-    PrefetchDecoder decoder(path, stride);  // opening counts as decode
+    PrefetchDecoder decoder(path);  // opening counts as decode
     tracker.reset();
     out.clear();
     cv::Mat frame;
@@ -39,7 +39,7 @@ int worker_count() {
     return std::max(1, static_cast<int>(std::thread::hardware_concurrency()) / kWorkerThreads);
 }
 
-void extract_takes(std::span<const Take> takes, int stride, const std::filesystem::path& models_dir,
+void extract_takes(std::span<const Take> takes, const std::filesystem::path& models_dir,
                    const std::function<void(const Take&, const std::vector<float>&)>& done,
                    StageTimes* times) {
     std::atomic<std::size_t> next = 0;  // the next take to claim
@@ -51,7 +51,7 @@ void extract_takes(std::span<const Take> takes, int stride, const std::filesyste
             std::vector<float> frames;
             StageTimes local;
             for (std::size_t i; (i = next++) < takes.size();) {
-                extract_take(takes[i].path, stride, tracker, frames, times ? &local : nullptr);
+                extract_take(takes[i].path, tracker, frames, times ? &local : nullptr);
                 std::lock_guard lock(mutex);
                 done(takes[i], frames);
             }

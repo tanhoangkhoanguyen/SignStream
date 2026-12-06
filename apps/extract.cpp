@@ -3,7 +3,7 @@
 // so a stopped run resumes. Manifest paths are relative to the repo root.
 // --profile prints the time per stage (#26).
 //
-//   extract [--manifest data/manifest.csv] [--out data/landmarks] [--stride 1] [--profile]
+//   extract [--manifest data/manifest.csv] [--out data/landmarks] [--profile]
 
 #include <cstdio>
 #include <exception>
@@ -77,7 +77,6 @@ int main(int argc, char** argv) {
     using namespace signstream;
     const fs::path root = SIGNSTREAM_SOURCE_DIR;
     fs::path manifest = root / "data" / "manifest.csv", out = root / "data" / "landmarks";
-    int stride = 1;
     bool profile = false;
     try {
         for (int i = 1; i < argc; ++i) {
@@ -89,11 +88,8 @@ int main(int argc, char** argv) {
                 manifest = argv[++i];
             } else if (value && flag == "--out") {
                 out = argv[++i];
-            } else if (value && flag == "--stride") {
-                stride = std::stoi(argv[++i]);
             } else {
-                std::fprintf(stderr,
-                             "usage: extract [--manifest csv] [--out dir] [--stride n] [--profile]\n");
+                std::fprintf(stderr, "usage: extract [--manifest csv] [--out dir] [--profile]\n");
                 return 2;
             }
         }
@@ -114,7 +110,7 @@ int main(int argc, char** argv) {
             total_frames += frames.size() / kFrameFloats;
             std::printf("[%zu/%zu] %s\n", ++done, todo.size(), take.id.c_str());
         };
-        extract_takes(todo, stride, root / "models", write, profile ? &times : nullptr);
+        extract_takes(todo, root / "models", write, profile ? &times : nullptr);
         const StageTimes::Clock::time_point start = StageTimes::Clock::now();
         writer.close();
         times.add(StageTimes::kWrite, start);

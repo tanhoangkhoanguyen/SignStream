@@ -23,7 +23,7 @@ inline constexpr std::size_t kPrefetchFrames = 4;
 class PrefetchDecoder {
 public:
     // Opens the file here; throws as Decoder.
-    PrefetchDecoder(const std::string& path, int stride);
+    explicit PrefetchDecoder(const std::string& path);
     ~PrefetchDecoder();  // stops the thread
 
     // Next frame into `frame`, swapping buffers: the thread decodes into

@@ -11,13 +11,13 @@
 
 namespace signstream {
 
-// One take -> raw frames (docs/FORMAT.md): every stride-th frame decoded, hands
-// tracked from the take's first frame (the tracker is reset), put in slots.
+// One take -> raw frames (docs/FORMAT.md): every frame decoded, hands tracked
+// from the take's first frame (the tracker is reset), put in slots.
 // Replaces out with (T, 2, 21, 4) float32, C order. Decodes on a second thread
 // (PrefetchDecoder). If times is given, adds the decode (waiting for frames),
 // palm and landmark stages' time to it. Throws as Decoder.
-void extract_take(const std::string& path, int stride, HandTracker& tracker,
-                  std::vector<float>& out, StageTimes* times = nullptr);
+void extract_take(const std::string& path, HandTracker& tracker, std::vector<float>& out,
+                  StageTimes* times = nullptr);
 
 // A manifest take: its take_id and video path.
 struct Take {
@@ -36,7 +36,7 @@ int worker_count();
 // finishing order, one call at a time. If times is given, adds every worker's
 // stage times to it. A worker's exception stops the others after their current
 // take, then is rethrown.
-void extract_takes(std::span<const Take> takes, int stride, const std::filesystem::path& models_dir,
+void extract_takes(std::span<const Take> takes, const std::filesystem::path& models_dir,
                    const std::function<void(const Take&, const std::vector<float>&)>& done,
                    StageTimes* times = nullptr);
 

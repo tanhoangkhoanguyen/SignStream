@@ -24,7 +24,7 @@ frame 265, one found again at 303.
 ## Parity with the Python extractor (#24, #21, #54)
 
 `uv run python -m signstream.etl.parity`: the Python reference (MediaPipe) on
-all 75 takes (~92 s per take, one process), compared with the C++ shards.
+all 75 takes (one process; speed below), compared with the C++ shards.
 
 **Frame count (#54):** equal on all 75 takes (C++ decoder vs OpenCV in Python).
 
@@ -61,3 +61,51 @@ Acceptance (mean < 2 px, presence > 95%) is met overall. Per label:
   different detections, not a slot rule difference.
 - **Re-finding (#20):** in idle s1_001 and s1_005 the hand count matches
   MediaPipe through the frames where the hands leave and come back.
+
+## Python flow vs C++ + ONNX (#31)
+
+Same 75 takes (45,000 frames), output to fresh shards, AC power. Python: the
+regular flow, `extract_all` (MediaPipe, one process). C++: `extract.exe`
+(6 workers x 2 ORT threads, #28). Runs alternated C++ / Python, then a third C++ run.
+
+| Flow | Runs (s) | Median | Per frame | Speedup |
+|---|---|---|---|---|
+| Python (MediaPipe) | 2912, 2684 | 2798 s | 62.2 ms | 1x |
+| C++ + ONNX | 1025, 697, 569 | 697 s | 15.5 ms | **4.0x** |
+
+C++ runs spread widely (laptop clocks under long load, [HARDWARE.md](HARDWARE.md));
+even the slowest is 2.6x faster than the fastest Python run.
+
+**Accuracy:** the `mlp_baseline` config trained on each flow's landmarks
+(train split, early stopping on val), test once:
+
+| Landmarks | Test raw (9,000 frames) | Idle precision (raw) | Test clean |
+|---|---|---|---|
+| Python | 88.03% | 0.626 | 100% (7,887 frames) |
+| C++ | **96.30%** | **0.848** | 99.95% (8,647 frames) |
+
+Raw frames are the fair comparison (same frames, as in realtime). MediaPipe loses
+the hands in 3 whole takes (malevolent_shrine s1_003 in test, coffin s1_001 and
+s1_005 in train): raw recall malevolent_shrine 0.0, divine_dogs 0.47,
+mahito_lower 0.73. Its clean set is smaller and easier, so 100% there is not
+better. The gap is the hands MediaPipe misses (presence above, #72).
+
+## Where the time goes (#44)
+
+One take per label (13 takes, 7,800 frames), one run each. Python: the steps of
+`extract_take` timed one by one. C++: `extract.exe --profile`, stage times
+summed over the 6 workers, so ms/frame is per worker.
+
+| Stage | Python ms/frame | Share | C++ ms/frame (per worker) | Share |
+|---|---|---|---|---|
+| Decode (C++: waiting for the prefetch thread) | 0.89 | 1.3% | 0.15 | 0.2% |
+| BGR -> RGB, mp.Image | 0.45 | 0.7% | | |
+| Hand models (C++: palm + landmark) | 64.93 | 97.8% | 6.56 + 58.91 | 99.8% |
+| Results -> frame | 0.11 | 0.2% | | |
+| Write shards | 0.00 | 0.0% | 0.00 | 0.0% |
+| **Wall** | 521.8 s (66.9 ms/frame) | | 102.9 s (13.2 ms/frame) | |
+
+The hand models are the bottleneck in both. Per frame they cost about the same
+(64.9 vs 65.5 ms per worker, the C++ workers sharing the cores): the speedup
+comes from running 6 takes at once (#28) with decode off the inference thread
+(#27), which the one-process Python flow does not do.

@@ -55,6 +55,16 @@ def test_load_takes_empty(data):
     assert X.shape == (0, N_FEATURES) and y.shape == take.shape == (0,)
 
 
+def test_load_takes_take_without_kept_frames(data):
+    root, takes = data
+    review = root / "review"
+    review.mkdir()
+    (review / EXPORTED).write_text("self/nue/000\n", encoding="utf-8")  # every image deleted
+    X, _, take = load(root, "train")
+    np.testing.assert_array_equal(X.numpy(), normalize(takes["self/idle/003"][2]))
+    np.testing.assert_array_equal(take.numpy(), [1] * 6)
+
+
 def test_load_takes_drops_deleted_images_of_exported_takes_only(data):
     root, takes = data
     review = root / "review"

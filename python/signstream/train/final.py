@@ -12,7 +12,9 @@ from pathlib import Path
 
 import torch
 
+from signstream.data.clean import REVIEW_DIR
 from signstream.data.labels import LABELS
+from signstream.etl.shards import LANDMARKS_DIR
 from signstream.train.cv import RUNS_DIR, read_config
 from signstream.train.dataset import load_takes, read_manifest
 from signstream.train.fit import fit
@@ -43,6 +45,19 @@ def predict(model: torch.nn.Module, X: torch.Tensor) -> torch.Tensor:
     return probabilities(model, X).argmax(1)
 
 
+def train_and_test(rows: list[dict], cfg, landmarks: Path = LANDMARKS_DIR,
+                   review_dir: Path = REVIEW_DIR) -> tuple[torch.nn.Module, dict]:
+    """Train on the train split, early stopping on val, then score the test split once, clean and raw."""
+    load = lambda s, clean=True: load_takes([r for r in rows if r["split"] == s], landmarks, review_dir, clean)
+    model, losses = fit(*load("train")[:2], cfg, load("val")[:2])
+    result = {"seed": cfg.seed, "best_epoch": losses.index(min(losses)) + 1, "val_loss": losses}
+    for name, clean in (("clean", True), ("raw", False)):
+        X, y, _ = load("test", clean)
+        cm = confusion(y, predict(model, X))
+        result[name] = {"frames": len(y), "confusion": cm.tolist(), **scores(cm)}
+    return model, result
+
+
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Train the final model and run the test once.")
     p.add_argument("--name", required=True, help="cross-validated run: runs/<name>")
@@ -52,18 +67,10 @@ def main(argv=None) -> int:
     if (out / "test.json").exists():
         p.error(f"{out} is already tested")  # the test runs once
 
-    cfg = read_config(out)
-    rows = read_manifest()
-    split = lambda s: [r for r in rows if r["split"] == s]
-    model, losses = fit(*load_takes(split("train"))[:2], cfg, load_takes(split("val"))[:2])
+    model, result = train_and_test(read_manifest(), read_config(out))
     torch.save(model.state_dict(), out / "model.pt")
-
-    result = {"seed": cfg.seed, "best_epoch": losses.index(min(losses)) + 1, "val_loss": losses}
-    for name, clean in (("clean", True), ("raw", False)):
-        X, y, _ = load_takes(split("test"), clean=clean)
-        cm = confusion(y, predict(model, X))
-        result[name] = {"confusion": cm.tolist(), **scores(cm)}
-        print(f"test {name}: {len(y)} frames, accuracy {result[name]['accuracy']:.4f}, "
+    for name in ("clean", "raw"):
+        print(f"test {name}: {result[name]['frames']} frames, accuracy {result[name]['accuracy']:.4f}, "
               f"idle precision {result[name]['precision']['idle']:.4f}")
     (out / "test.json").write_text(json.dumps(result, indent=1), encoding="utf-8")
     print(f"wrote {out}")

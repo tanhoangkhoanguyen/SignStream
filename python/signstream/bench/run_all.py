@@ -3,14 +3,16 @@
 On every manifest take, output under data/bench/<time>/ (local): ETL speed of
 the C++ extractor (6 workers x 2 ORT threads, #28) vs the Python flow
 (MediaPipe, one process), runs alternated, median wall time each (#31); then
-the landmark parity of the two (#24); then where the time goes, on the first
-take of each label: C++ --profile vs the steps of the Python flow (#44). Rows
-go to bench/results.csv. Hours on the full data: run it on AC power with other
-apps closed.
+the landmark parity of the two (#24) and the test accuracy of the model config
+trained on each flow's landmarks (#31, accuracy.json); then where the time
+goes, on the first take of each label: C++ --profile vs the steps of the
+Python flow (#44). Rows go to bench/results.csv. Hours on the full data: run
+it on AC power with other apps closed.
 """
 
 import argparse
 import csv
+import json
 import statistics
 import subprocess
 import sys
@@ -23,6 +25,9 @@ from signstream.etl.extract import extract_all
 from signstream.etl.parity import compare, summarize
 from signstream.etl.shards import LandmarkStore
 from signstream.paths import ROOT
+from signstream.train.cv import RUNS_DIR, read_config
+from signstream.train.dataset import read_manifest
+from signstream.train.final import train_and_test
 
 BENCH_DIR = ROOT / "data" / "bench"
 RESULTS = ROOT / "bench" / "results.csv"
@@ -92,7 +97,9 @@ def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Reproduce the headline benchmarks.")
     p.add_argument("--cpp-runs", type=int, default=3)
     p.add_argument("--python-runs", type=int, default=1)
+    p.add_argument("--model", default="mlp_v2", help="run whose config is trained on each flow (#31)")
     args = p.parse_args(argv)
+    cfg = read_config(RUNS_DIR / args.model)
     if not EXTRACT.is_file():
         p.error(f"{EXTRACT} not found, build Release first (README)")
     out = BENCH_DIR / time.strftime("%Y%m%d-%H%M%S")
@@ -118,6 +125,15 @@ def main(argv=None) -> int:
         s = summarize([compare(py.load_take(r["take_id"]), cpp.load_take(r["take_id"])) for r in index])
         print(f"speedup {speedup:.1f}x; parity: presence {100 * s['agree']:.2f}%, mean {s['mean']:.2f} px, "
               f"p95 {s['p95']:.2f} px, swapped {s['swapped']} / {s['two_hand']} two-hand frames")
+
+    manifest = read_manifest(MANIFEST)
+    accuracy = {flow: train_and_test(manifest, cfg, out / f"{name}_0")[1]  # the model config on each flow (#31)
+                for flow, name, w in ((CPP, "cpp", walls[CPP]), (PYTHON, "python", walls[PYTHON])) if w}
+    (out / "accuracy.json").write_text(json.dumps(accuracy, indent=1), encoding="utf-8")
+    for flow, a in accuracy.items():
+        print(f"{args.model} config on {flow} landmarks: " + ", ".join(
+            f"test {k} {100 * a[k]['accuracy']:.2f}% ({a[k]['frames']} frames, idle precision "
+            f"{a[k]['precision']['idle']:.3f})" for k in ("raw", "clean")))
 
     sample = out / "sample.csv"  # where the time goes (#44)
     first_take_per_label(MANIFEST, sample)

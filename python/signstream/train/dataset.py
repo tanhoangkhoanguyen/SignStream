@@ -24,8 +24,8 @@ def load_takes(rows: list[dict], landmarks: Path = LANDMARKS_DIR, review_dir: Pa
 
     Returns X (N, 170) float32, y (N,) int64 = index in LABELS, take (N,) int64 =
     index in rows. Kept = has the hands the sign needs and, for exported takes,
-    its review image was not deleted; clean=False keeps every frame (raw).
-    One sample = one frame.
+    its review image was not deleted; clean=False keeps every frame (raw). A
+    take may keep no frame (a flow that never finds its hands). One sample = one frame.
     """
     store = LandmarkStore(landmarks)
     reviewed = reviewed_frames(review_dir) if clean else {}
@@ -35,7 +35,8 @@ def load_takes(rows: list[dict], landmarks: Path = LANDMARKS_DIR, review_dir: Pa
         keep = keep_frames(frames, r["label"]) if clean else slice(None)
         if r["take_id"] in reviewed:
             keep &= np.isin(np.arange(len(frames)), reviewed[r["take_id"]])
-        xs.append(normalize(frames[keep]))
+        kept = frames[keep]
+        xs.append(normalize(kept) if len(kept) else xs[0])
         counts.append(len(xs[-1]))
     take = np.repeat(np.arange(len(rows)), counts)
     y = np.array([LABELS.index(r["label"]) for r in rows], np.int64)[take]

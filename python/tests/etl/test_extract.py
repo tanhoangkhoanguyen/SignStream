@@ -1,12 +1,14 @@
 """Tests for extract: hand slots, pixel conversion, video extraction."""
 
 import csv
+import itertools
 from types import SimpleNamespace as NS
 
 import cv2
 import numpy as np
 import pytest
 
+from signstream.etl import extract
 from signstream.etl.extract import assign_slots, extract_all, extract_take, to_frame
 from signstream.etl.shards import LandmarkStore
 from signstream.hands.get_models import HAND_LANDMARKER
@@ -99,6 +101,14 @@ def test_no_hand_video_gives_empty_frames(tmp_path):
     assert not frames.any()
 
 
+@needs_model
+def test_step_times_add_up(tmp_path, monkeypatch):
+    monkeypatch.setattr(extract, "time", NS(perf_counter=itertools.count().__next__))  # 1 s per read
+    times = {"decode": 100}
+    extract_take(blank_video(tmp_path / "blank.mkv"), times=times)
+    assert times == {"decode": 105, "convert": 5, "hand models": 5, "to frame": 5}  # 5 frames
+
+
 def test_unreadable_video_raises(tmp_path):
     with pytest.raises(OSError, match="cannot read"):
         extract_take(tmp_path / "missing.mkv")
@@ -126,7 +136,9 @@ def test_extract_all_writes_every_manifest_take(tmp_path):
         w = csv.writer(f)
         w.writerow(["take_id", "path"])
         w.writerows([t, f"data/raw/{t}.mkv"] for t in lengths)
-    assert extract_all(manifest, tmp_path, tmp_path / "landmarks") == 3
+    times = {}
+    assert extract_all(manifest, tmp_path, tmp_path / "landmarks", times) == 3
+    assert set(times) == {"decode", "convert", "hand models", "to frame", "write"}
     store = LandmarkStore(tmp_path / "landmarks")
     assert list(store.index) == list(lengths)  # all takes, manifest order
     for take_id, n in lengths.items():

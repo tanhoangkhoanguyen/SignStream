@@ -3,8 +3,10 @@
 On every manifest take, output under data/bench/<time>/ (local): ETL speed of
 the C++ extractor (6 workers x 2 ORT threads, #28) vs the Python flow
 (MediaPipe, one process), runs alternated, median wall time each (#31); then
-the landmark parity of the two (#24). Rows go to bench/results.csv. Hours on
-the full data: run it on AC power with other apps closed.
+the landmark parity of the two (#24); then where the time goes, on the first
+take of each label: C++ --profile vs the steps of the Python flow (#44). Rows
+go to bench/results.csv. Hours on the full data: run it on AC power with other
+apps closed.
 """
 
 import argparse
@@ -28,10 +30,46 @@ EXTRACT = ROOT / "build" / "Release" / ("extract.exe" if sys.platform == "win32"
 CPP, PYTHON = "C++ + ONNX: 6 workers x 2 ORT threads", "Python: MediaPipe VIDEO mode one process"
 
 
-def timed(run) -> float:
+def timed(run) -> tuple:
+    """(run's value, its wall time in s)."""
     start = time.perf_counter()
-    run()
-    return time.perf_counter() - start
+    value = run()
+    return value, time.perf_counter() - start
+
+
+def read_index(landmarks: Path) -> list[dict]:
+    with (landmarks / "index.csv").open(newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def first_take_per_label(manifest: Path, sample: Path) -> None:
+    """Write to sample the manifest rows of each label's first take."""
+    with manifest.open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        rows = {}
+        for r in reader:
+            rows.setdefault(r["label"], r)
+    with sample.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, reader.fieldnames)
+        w.writeheader()
+        w.writerows(rows.values())
+
+
+def parse_profile(stdout: str) -> dict[str, float]:
+    """extract --profile's table (after the "stage" header line) -> ms/frame per stage."""
+    lines = stdout.splitlines()
+    start = next(i for i, line in enumerate(lines) if line.split()[:1] == ["stage"]) + 1
+    return {stage: float(ms) for stage, _, _, ms in (line.split() for line in lines[start:] if line.strip())}
+
+
+def stage_row(flow: str, ms: dict[str, float], wall: float, takes: int, frames: int, day: str) -> dict:
+    """bench/results.csv row of one flow's stage times (ms/frame)."""
+    total = sum(ms.values())
+    return {"issue": 44, "date": day, "config": flow, "takes": takes, "frames": frames, "runs": 1,
+            "wall_s": f"{wall:.2f}",
+            **{f"{s}_ms_per_frame": f"{ms[s]:.2f}" for s in ("decode", "palm", "landmark") if s in ms},
+            "setup": "run_all; first take of each label; "
+                     + ", ".join(f"{s} {v:.2f} ms/frame {100 * v / total:.1f}%" for s, v in ms.items())}
 
 
 def speed_rows(walls: dict[str, list[float]], takes: int, frames: int, day: str) -> list[dict]:
@@ -63,16 +101,15 @@ def main(argv=None) -> int:
     for i in range(max(args.cpp_runs, args.python_runs)):  # alternated, as in #31
         if i < args.cpp_runs:
             cmd = [str(EXTRACT), "--manifest", str(MANIFEST), "--out", str(out / f"cpp_{i}")]
-            walls[CPP].append(timed(lambda: subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL)))
+            walls[CPP].append(timed(lambda: subprocess.run(cmd, check=True, stdout=subprocess.DEVNULL))[1])
             print(f"C++ run {i + 1}: {walls[CPP][-1]:.0f} s", flush=True)
         if i < args.python_runs:
-            walls[PYTHON].append(timed(lambda: extract_all(MANIFEST, ROOT, out / f"python_{i}")))
+            walls[PYTHON].append(timed(lambda: extract_all(MANIFEST, ROOT, out / f"python_{i}"))[1])
             print(f"Python run {i + 1}: {walls[PYTHON][-1]:.0f} s", flush=True)
 
-    with (out / "cpp_0" / "index.csv").open(newline="", encoding="utf-8") as f:
-        index = list(csv.DictReader(f))
-    rows = speed_rows(walls, len(index), sum(int(r["length"]) for r in index), date.today().isoformat())
-    append_rows(RESULTS, rows)
+    day = date.today().isoformat()
+    index = read_index(out / "cpp_0")
+    rows = speed_rows(walls, len(index), sum(int(r["length"]) for r in index), day)
     for r in rows:
         print(f"{r['config']}: median {r['wall_s']} s ({r['setup']})")
     if walls[PYTHON]:
@@ -81,6 +118,21 @@ def main(argv=None) -> int:
         s = summarize([compare(py.load_take(r["take_id"]), cpp.load_take(r["take_id"])) for r in index])
         print(f"speedup {speedup:.1f}x; parity: presence {100 * s['agree']:.2f}%, mean {s['mean']:.2f} px, "
               f"p95 {s['p95']:.2f} px, swapped {s['swapped']} / {s['two_hand']} two-hand frames")
+
+    sample = out / "sample.csv"  # where the time goes (#44)
+    first_take_per_label(MANIFEST, sample)
+    cmd = [str(EXTRACT), "--manifest", str(sample), "--out", str(out / "stages_cpp"), "--profile"]
+    run, cpp_wall = timed(lambda: subprocess.run(cmd, check=True, capture_output=True, text=True))
+    sampled = read_index(out / "stages_cpp")
+    takes, frames = len(sampled), sum(int(r["length"]) for r in sampled)
+    times = {}
+    py_wall = timed(lambda: extract_all(sample, ROOT, out / "stages_python", times))[1]
+    stages = [stage_row(CPP + " (stage times summed over workers)", parse_profile(run.stdout), cpp_wall,
+                        takes, frames, day),
+              stage_row(PYTHON, {s: 1000 * v / frames for s, v in times.items()}, py_wall, takes, frames, day)]
+    for r in stages:
+        print(f"{r['config']}: {r['wall_s']} s; {r['setup']}")
+    append_rows(RESULTS, rows + stages)
     print(f"wrote {RESULTS} and {out}")
     return 0
 

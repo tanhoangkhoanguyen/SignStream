@@ -1,7 +1,7 @@
 # Per-frame classifier (#46, #47)
 
-Machine: [HARDWARE.md](HARDWARE.md), CPU only. Data: one person, one session
-(s1), 75 takes; split by take (docs/TRAINING.md, Split).
+Machine: [HARDWARE.md](HARDWARE.md), CPU only. Data: one person, the first
+75 takes (one sitting); split by take (docs/TRAINING.md, Split).
 
 ## Setup
 
@@ -77,7 +77,7 @@ confident probabilities, so the lower one misses fewer signs.
 extra; reaction 0.27 s (p50 and p95); 0 idle fires in 1 min; whole takes 12 / 12.
 All 26 missed signs are divine_dogs (one hand found, see Test above).
 
-On val, the extra fires are chimera_shadow_garden on idle s1_012 (46% of its
+On val, the extra fires are chimera_shadow_garden on idle 012 (46% of its
 frames are called a sign) and repeats of chimera, whose take drops to idle for
 over 0.5 s; the misses are chimera and divine_dogs.
 
@@ -91,7 +91,7 @@ forming the sign; 12 takes per split. Live webcam runs are the real check.
 
 ## Limits
 
-One person, one session: cross-validation by take cannot measure other
+One person, one sitting: cross-validation by take cannot measure other
 lighting, distance, clothes or people. The real check is live webcam runs of
 the realtime app. No sign of over- or underfitting, so no augmentation and no
 temporal model for now.

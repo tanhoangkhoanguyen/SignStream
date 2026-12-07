@@ -1,16 +1,16 @@
-takes: 75  bad: 0
+takes: 150  bad: 0
 
 label                        train    val   test  total
 unlimited_void                   3      1      1      5
-malevolent_shrine                3      1      1      5
+malevolent_shrine                6      2      2     10
 chimera_shadow_garden            3      1      1      5
 coffin_of_the_iron_mountain      3      1      1      5
-divine_dogs                      3      1      1      5
+divine_dogs                      9      3      3     15
 nue                              3      1      1      5
-mahoraga                         3      1      1      5
+mahoraga                         9      3      3     15
 uro                              3      1      1      5
-ishigori                         3      1      1      5
-yuta                             3      1      1      5
-mahito_upper                     3      1      1      5
-mahito_lower                     3      1      1      5
-idle                             9      3      3     15
+ishigori                         9      3      3     15
+yuta                             9      3      3     15
+mahito_upper                     6      2      2     10
+mahito_lower                     6      2      2     10
+idle                            21      7      7     35

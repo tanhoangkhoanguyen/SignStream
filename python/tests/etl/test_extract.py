@@ -118,7 +118,7 @@ def test_real_take(take):
 
 @needs_model
 def test_extract_all_writes_every_manifest_take(tmp_path):
-    lengths = {"self/nue/s1_000": 3, "self/nue/s1_001": 5, "self/idle/s2_000": 2}
+    lengths = {"self/nue/000": 3, "self/nue/001": 5, "self/idle/000": 2}
     for take_id, n in lengths.items():
         blank_video(tmp_path / "data/raw" / f"{take_id}.mkv", n)
     manifest = tmp_path / "manifest.csv"

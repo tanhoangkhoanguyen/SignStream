@@ -66,16 +66,15 @@ One setting for all takes: same room, lighting, background and clothes. The
 goal is to show the signs can be recognized well in one setting; results do
 not claim to hold in other settings.
 
-Recording can span several sittings. Use `--session s1` every time; numbering
-continues where it stopped.
+Recording can span several sittings; numbering continues where it stopped.
 
 ## Files
 
 ```
-data/raw/self/<label>/<session>_<idx>.mkv      e.g. data/raw/self/nue/s1_007.mkv
+data/raw/self/<label>/<idx>.mkv      e.g. data/raw/self/nue/007.mkv
 ```
 
-`idx` is 3-digit, zero-padded, per label and session. Videos stay local (never
+`idx` is 3-digit, zero-padded, per label. Videos stay local (never
 pushed) and are deleted once the extraction benchmarks are done.
 
 ## Setting log

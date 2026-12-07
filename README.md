@@ -89,7 +89,7 @@ uv run --isolated --no-project --directory python --python 3.12 --with tf2onnx==
 Follow [data/PROTOCOL.md](data/PROTOCOL.md). One label per run:
 
 ```sh
-uv run python -m signstream.data.record --label nue --session s1 --seconds N
+uv run python -m signstream.data.record --label nue --seconds N
 ```
 
 | Key       | Action                                           |
@@ -98,7 +98,7 @@ uv run python -m signstream.data.record --label nue --session s1 --seconds N
 | `D`       | Delete the last take from this run               |
 | `Q`/`Esc` | Quit                                             |
 
-Takes go to `data/raw/self/<label>/<session>_<idx>.mkv` (lossless HuffYUV,
+Takes go to `data/raw/self/<label>/<idx>.mkv` (lossless HuffYUV,
 local only). Re-running continues the numbering and never overwrites. A take
 below 28 fps is dropped (usually too little light).
 

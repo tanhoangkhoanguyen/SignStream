@@ -1,8 +1,8 @@
 """Record labeled webcam takes (see data/PROTOCOL.md).
 
-Takes are saved as data/raw/self/<label>/<session>_<idx>.mkv.
+Takes are saved as data/raw/self/<label>/<idx>.mkv.
 
-    uv run python -m signstream.data.record --label nue --session s1 --seconds N
+    uv run python -m signstream.data.record --label nue --seconds N
 """
 
 import argparse
@@ -28,26 +28,23 @@ KEY_RECORD, KEY_DISCARD = ord(" "), ord("d")
 KEYS_QUIT = (ord("q"), 27)  # 27 = Esc
 HELP = "SPACE record  D discard last  Q quit"
 
-_SESSION_RE = re.compile(r"s\d+")
-_TAKE_RE = re.compile(r"s\d+_(\d{3,})\.mkv")
+_TAKE_RE = re.compile(r"(\d{3,})\.mkv")
 
 
-def check_args(label: str, session: str) -> None:
+def check_args(label: str) -> None:
     if label not in LABELS:
         raise ValueError(f"unknown label {label!r}, expected one of {LABELS}")
-    if not _SESSION_RE.fullmatch(session):
-        raise ValueError(f"session must look like s1, s2, ... (got {session!r})")
 
 
-def take_path(label_dir: Path, session: str, idx: int) -> Path:
-    return label_dir / f"{session}_{idx:03d}.mkv"
+def take_path(label_dir: Path, idx: int) -> Path:
+    return label_dir / f"{idx:03d}.mkv"
 
 
-def next_index(label_dir: Path, session: str) -> int:
+def next_index(label_dir: Path) -> int:
     """Highest existing index + 1, so a new take never overwrites an old one."""
     used = [
         int(m[1])
-        for p in label_dir.glob(f"{session}_*.mkv")
+        for p in label_dir.glob("*.mkv")
         if (m := _TAKE_RE.fullmatch(p.name))
     ]
     return max(used, default=0) + 1
@@ -126,26 +123,26 @@ def read(cap):
     return frame
 
 
-def run(cap, root: Path, label: str, session: str, seconds: float,
+def run(cap, root: Path, label: str, seconds: float,
         countdown: float = COUNTDOWN_SECONDS) -> None:
     """Interactive loop for one label. The disk is scanned once; idx counts in memory."""
     label_dir = root / label
     label_dir.mkdir(parents=True, exist_ok=True)
-    idx, saved, status = next_index(label_dir, session), [], ""
+    idx, saved, status = next_index(label_dir), [], ""
     while True:
-        info = f"{label}  next {session}_{idx:03d}  {seconds:g} s"
+        info = f"{label}  next {idx:03d}  {seconds:g} s"
         key = show(read(cap), [info, HELP, status], wait=True)
         if key in KEYS_QUIT or cv2.getWindowProperty(WINDOW, cv2.WND_PROP_VISIBLE) < 1:
             return
         if key == KEY_DISCARD and saved:
             saved.pop().unlink()
             idx -= 1
-            status = f"discarded {session}_{idx:03d}"
+            status = f"discarded {idx:03d}"
         elif key == KEY_RECORD:
             end = time.perf_counter() + countdown
             while (left := end - time.perf_counter()) > 0:
                 show(read(cap), [f"{label}: {left:.1f}"], (0, 255, 255))
-            path = take_path(label_dir, session, idx)
+            path = take_path(label_dir, idx)
             try:
                 fps = record_take(cap, path, seconds, lambda f: show(f, ["REC"], (0, 0, 255)))
             except LowFpsError as e:
@@ -159,12 +156,11 @@ def run(cap, root: Path, label: str, session: str, seconds: float,
 def main(argv=None) -> int:
     p = argparse.ArgumentParser(description="Record webcam takes for one label.")
     p.add_argument("--label", required=True, help=", ".join(LABELS))
-    p.add_argument("--session", required=True, help="s1, s2, s3, ...")
     p.add_argument("--camera", type=int, default=0, help="camera index (default 0)")
     p.add_argument("--seconds", type=float, required=True, help="take length")
     args = p.parse_args(argv)
     try:
-        check_args(args.label, args.session)
+        check_args(args.label)
     except ValueError as e:
         p.error(str(e))  # exits with code 2
     if round(args.seconds * FPS) < 2:  # FPS is measured between frames
@@ -173,7 +169,7 @@ def main(argv=None) -> int:
     try:
         cap = open_camera(args.camera)
         try:
-            run(cap, RAW_DIR, args.label, args.session, args.seconds)
+            run(cap, RAW_DIR, args.label, args.seconds)
         finally:
             cap.release()
             cv2.destroyAllWindows()

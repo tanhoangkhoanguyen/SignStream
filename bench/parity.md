@@ -1,7 +1,7 @@
 # C++ extractor on real takes (P4)
 
-Machine: [HARDWARE.md](HARDWARE.md). Data: the 75 recorded takes (session s1,
-600 frames each at 30 fps), C++ shards from `extract`.
+Machine: [HARDWARE.md](HARDWARE.md). Data: the first 75 recorded takes
+(600 frames each at 30 fps), C++ shards from `extract`.
 
 ## Tracking (#20)
 
@@ -17,8 +17,8 @@ on every frame with fewer than 2 tracked hands.
 | unlimited_void (5, one hand) | 100%: it looks for a second hand every frame |
 | idle (15) | 0.2–84% |
 
-Hands leaving and coming back: in idle s1_001 both hands leave (0 hands from
-frame 387) and one is found again at frame 452; in idle s1_005, 0 hands from
+Hands leaving and coming back: in idle 001 both hands leave (0 hands from
+frame 387) and one is found again at frame 452; in idle 005, 0 hands from
 frame 265, one found again at 303.
 
 ## Parity with the Python extractor (#24, #21, #54)
@@ -59,7 +59,7 @@ Acceptance (mean < 2 px, presence > 95%) is met overall. Per label:
   x (median 71 px), and the landmarks agree within 8 px once swapped, so a
   sub-pixel difference flips the order. The other 11 (divine_dogs) are
   different detections, not a slot rule difference.
-- **Re-finding (#20):** in idle s1_001 and s1_005 the hand count matches
+- **Re-finding (#20):** in idle 001 and 005 the hand count matches
   MediaPipe through the frames where the hands leave and come back.
 
 ## Python flow vs C++ + ONNX (#31)
@@ -85,8 +85,8 @@ even the slowest is 2.6x faster than the fastest Python run.
 | C++ | **96.30%** | **0.848** | 99.95% (8,647 frames) |
 
 Raw frames are the fair comparison (same frames, as in realtime). MediaPipe loses
-the hands in 3 whole takes (malevolent_shrine s1_003 in test, coffin s1_001 and
-s1_005 in train): raw recall malevolent_shrine 0.0, divine_dogs 0.47,
+the hands in 3 whole takes (malevolent_shrine 003 in test, coffin 001 and
+005 in train): raw recall malevolent_shrine 0.0, divine_dogs 0.47,
 mahito_lower 0.73. Its clean set is smaller and easier, so 100% there is not
 better. The gap is the hands MediaPipe misses (presence above, #72).
 

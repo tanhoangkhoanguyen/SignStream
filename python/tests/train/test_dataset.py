@@ -22,7 +22,7 @@ def data(tmp_path):
         frames = np.ones((3 + i, 2, 21, 4), np.float32)  # both hands present
         frames[..., :3] = rng.random(frames[..., :3].shape) * 300
         frames[0, 1] = 0  # first frame: left hand missing
-        takes[f"self/{label}/s1_{i:03d}"] = (label, split, frames)
+        takes[f"self/{label}/{i:03d}"] = (label, split, frames)
     with ShardWriter(tmp_path / "landmarks") as w:
         for take_id, (_, _, frames) in takes.items():
             w.add(take_id, frames)
@@ -41,7 +41,7 @@ def load(root, split, clean=True):
 def test_load_takes_keeps_needed_frames_in_row_order(data):
     root, takes = data
     X, y, take = load(root, "train")
-    nue, idle = takes["self/nue/s1_000"][2], takes["self/idle/s1_003"][2]
+    nue, idle = takes["self/nue/000"][2], takes["self/idle/003"][2]
     expected = np.concatenate([normalize(nue[1:]), normalize(idle)])  # nue drops frame 0
     assert X.dtype == torch.float32 and y.dtype == take.dtype == torch.int64
     np.testing.assert_array_equal(X.numpy(), expected)
@@ -58,7 +58,7 @@ def test_load_takes_empty(data):
 def test_load_takes_drops_deleted_images_of_exported_takes_only(data):
     root, takes = data
     review = root / "review"
-    nue, idle = "self/nue/s1_000", "self/idle/s1_003"
+    nue, idle = "self/nue/000", "self/idle/003"
     for i in (1, 2):  # nue frame 0 never exported (no left hand); frame 1 deleted
         image_path(review, nue, i).parent.mkdir(parents=True, exist_ok=True)
         image_path(review, nue, i).touch()

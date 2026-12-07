@@ -178,9 +178,9 @@ def test_report_clean_when_every_split_has_takes():
 
 
 def test_report_lists_bad_takes():
-    text = report(rows("nue", 1), {"data/raw/self/nue/s1_001.mkv": "cannot open"})
+    text = report(rows("nue", 1), {"data/raw/self/nue/001.mkv": "cannot open"})
     assert "bad: 1" in text
-    assert "  data/raw/self/nue/s1_001.mkv: cannot open" in text
+    assert "  data/raw/self/nue/001.mkv: cannot open" in text
 
 
 def test_report_independent_of_row_order():

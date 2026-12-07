@@ -62,11 +62,11 @@ def video(path, n):
 def test_export_take_writes_kept_frames_annotated(tmp_path):
     frames = np.stack([frame_with([0])] * 4)
     export_take(video(tmp_path / "v.mkv", 4), frames, np.array([True, False, True, False]),
-                tmp_path / "review", "self/nue/s1_000")
+                tmp_path / "review", "self/nue/000")
     written = sorted(p.relative_to(tmp_path / "review").as_posix()
                      for p in (tmp_path / "review").rglob("*.jpg"))
-    assert written == ["self/nue/s1_000_00000.jpg", "self/nue/s1_000_00002.jpg"]
-    image = cv2.imread(str(image_path(tmp_path / "review", "self/nue/s1_000", 2)))
+    assert written == ["self/nue/000_00000.jpg", "self/nue/000_00002.jpg"]
+    image = cv2.imread(str(image_path(tmp_path / "review", "self/nue/000", 2)))
     assert abs(int(image[230, 310, 0]) - 40) <= 3  # background of video frame 2 (JPEG)
     x, y = frames[2, 0, 0, :2].astype(int)
     np.testing.assert_allclose(image[y, x], SLOT_COLORS[0], atol=40)  # wrist drawn
@@ -79,7 +79,7 @@ def test_export_take_short_video_raises(tmp_path):
 
 
 def test_export_all_skips_exported_takes_so_deletions_stay(tmp_path):
-    ids = ["self/nue/s1_000", "self/nue/s1_001"]
+    ids = ["self/nue/000", "self/nue/001"]
     with ShardWriter(tmp_path / "landmarks") as w:
         for t in ids:
             w.add(t, np.stack([frame_with([0, 1])] * 2))

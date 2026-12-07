@@ -27,9 +27,10 @@ only; every other sign uses both hands.
 
 ### Combos
 
-A combo fires when all its signs appear within a short window, in any order,
-by one person in sequence or several people at once. Combo parts never fire
-on their own. The model only learns single signs; combos are decoder rules.
+A combo fires when all its signs appear, in any order, by one person in
+sequence or several people at once, with no other sign in between. Combo
+parts never fire on their own. The model only learns single signs; combos are
+decoder rules.
 
 | Combo             | Signs                            |
 |-------------------|----------------------------------|

@@ -71,11 +71,12 @@ different label order.
 1. Camera thread keeps only the latest frame (no queue, no lag).
 2. Landmarks → slots → features, with the same code as step 2.
 3. No hands → `idle` without running the classifier.
-4. **Single-time activation:** average the class probabilities while a sign is
-   active; fire once when the top probability beats the second by more than
-   τ; fire again only after returning to `idle`. Missing 1–2 frames does not
-   reset the average.
-5. Combo decoder: all signs of a combo within a window Δ, any order.
+4. **Single-time activation:** average the class probabilities over the last
+   10 frames; fire when the top sign beats the second by more than τ (`idle`
+   left out). Another sign fires at once; the same sign again only after 15
+   `idle` frames in a row (0.5 s), so holding a sign fires it once.
+5. Combo decoder: a combo's parts are kept, in any order and with no time
+   limit, until the combo is complete; another sign drops them.
 
 ## 9. Evaluate
 

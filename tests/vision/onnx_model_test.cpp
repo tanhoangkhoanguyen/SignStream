@@ -8,7 +8,10 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include "signstream/labels.h"
 
 namespace signstream {
 namespace {
@@ -119,6 +122,21 @@ TEST(OnnxModel, BatchedRunMatchesSingleRuns) {
 TEST(OnnxModel, StaticBatchRejectsMaxBatch) {
     SKIP_WITHOUT("pose_detector");
     EXPECT_THROW(OnnxModel(model_path("pose_detector"), 0, 2), std::runtime_error);
+}
+
+// The classifier stores its label list (signstream.train.export); other models
+// have no "labels".
+TEST(OnnxModel, ReadsMetadata) {
+    if (!fs::is_regular_file(model_path("classifier"))) {
+        GTEST_SKIP() << "run signstream.train.export (README)";
+    }
+    SKIP_WITHOUT("hand_detector");
+    std::string labels;
+    for (const std::string_view label : kLabels) {
+        labels.append(labels.empty() ? "" : ",").append(label);
+    }
+    EXPECT_EQ(OnnxModel(model_path("classifier")).metadata("labels"), labels);
+    EXPECT_EQ(OnnxModel(model_path("hand_detector")).metadata("labels"), "");
 }
 
 TEST(OnnxModel, MissingModelThrows) {

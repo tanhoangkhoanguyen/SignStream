@@ -8,7 +8,11 @@ namespace signstream {
 void LatencyLog::write(const std::filesystem::path& csv) const {
     std::filesystem::create_directories(csv.parent_path());
     std::ofstream out(csv);
-    out << "frame,captured_ms,features_ms,displayed_ms\n";
+    out << "frame";
+    for (const char* name : kNames) {
+        out << ',' << name << "_ms";
+    }
+    out << '\n';
     const Clock::time_point start = frames_.empty() ? Clock::time_point{} : frames_[0][kCaptured];
     for (std::size_t f = 0; f < frames_.size(); ++f) {
         out << f;

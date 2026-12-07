@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <span>
+#include <string>
 #include <vector>
 
 #include <onnxruntime_cxx_api.h>
@@ -29,6 +30,8 @@ public:
     // 1 <= n <= max_batch.
     void run(std::size_t n = 1);
     std::size_t output_count() const { return outputs_.size(); }
+    // The model's custom metadata value for key, "" if it has none.
+    std::string metadata(const char* key) const;
     // The last run's n items (1 before any run).
     std::span<const float> output(std::size_t i) const {
         return std::span(outputs_.at(i)).first(outputs_[i].size() / bindings_.size() * batch_);

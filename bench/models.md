@@ -47,9 +47,51 @@ Swaps among consecutive two-hand frames: at most 1.11% (mahoraga train), then
 nue 0.67%, divine_dogs ≤ 0.47%, idle ≤ 0.29%, 0% elsewhere. unlimited_void:
 0% of one-hand frames in the wrong slot. Wrist-x slots stay.
 
+## Single-time activation (#34)
+
+τ of the realtime activation (docs/TRAINING.md §8: mean of the last 10 frames,
+fire when the top sign beats the second by more than τ, the same sign again
+after 15 idle frames). No continuous recording: streams are spliced from raw
+takes, 50 per split, each the 12 signs in random order, 1.5–3 s of a sign take
+between 1–3 s of an idle take. Probabilities from this model, as the C++
+`Classifier`; the activation is a Python copy of `Activation`, checked on its
+unit tests. τ chosen on val, test run once.
+
+- **Levenshtein:** 1 − edit distance(fired signs, true signs) / 12 (Köpüklü et al.).
+- **Reaction:** sign start to fired, correct fires.
+- **Idle fires:** fires on the 3 whole idle takes of the split (1 min).
+- **Whole takes:** sign takes (20 s each) that fire their sign exactly once.
+
+| τ (val) | Levenshtein | Missed / wrong / extra of 600 | Reaction p50 / p95 | Idle fires | Whole takes |
+|---|---|---|---|---|---|
+| 0.5 | 0.743 | 16 / 1 / 89 | 0.17 / 0.23 s | 4 | 11 / 12 |
+| 0.6 | 0.755 | 16 / 1 / 89 | 0.20 / 0.23 s | 4 | 11 / 12 |
+| 0.7 | 0.818 | 14 / 1 / 53 | 0.23 / 0.27 s | 2 | 11 / 12 |
+| **0.8** | **0.857** | 14 / 0 / 34 | 0.27 / 0.27 s | 1 | 11 / 12 |
+| 0.9 | 0.857 | 17 / 0 / 53 | 0.30 / 0.30 s | 1 | 12 / 12 |
+
+**τ = 0.8:** as good as 0.9 on val and a little faster; a live webcam gives less
+confident probabilities, so the lower one misses fewer signs.
+
+**Test, τ = 0.8:** Levenshtein **0.957**; 574 of 600 signs fired, 0 wrong, 0
+extra; reaction 0.27 s (p50 and p95); 0 idle fires in 1 min; whole takes 12 / 12.
+All 26 missed signs are divine_dogs (one hand found, see Test above).
+
+On val, the extra fires are chimera_shadow_garden on idle s1_012 (46% of its
+frames are called a sign) and repeats of chimera, whose take drops to idle for
+over 0.5 s; the misses are chimera and divine_dogs.
+
+Tried first: the mean over the whole sign, firing again only after idle (the
+issue's wording): Levenshtein 0.78 at best on val. Idle frames called a sign
+kept it from re-arming and diluted the mean of the next sign: 116 of 600 signs
+missed at τ = 0.7.
+
+Limits: splices jump straight into a held sign, so reaction is the window, not
+forming the sign; 12 takes per split. Live webcam runs are the real check.
+
 ## Limits
 
 One person, one session: cross-validation by take cannot measure other
-lighting, distance, clothes or people. The real check is the continuous
-recording and the realtime demo (#51). No sign of over- or underfitting, so no
-augmentation (#45) and no temporal model (#48) for now.
+lighting, distance, clothes or people. The real check is live webcam runs of
+the realtime app. No sign of over- or underfitting, so no augmentation and no
+temporal model for now.

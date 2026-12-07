@@ -13,7 +13,7 @@ namespace signstream {
 // MediaPipe's skeleton, slot 0 red, slot 1 blue (python/signstream/viz.py).
 void draw_hands(cv::Mat& image, std::span<const float, kFrameFloats> frame);
 
-// One line of status text at the top left, readable on any background.
-void draw_status(cv::Mat& image, const std::string& text);
+// One line of status text at the top left (line 0 first), readable on any background.
+void draw_status(cv::Mat& image, const std::string& text, int line = 0);
 
 }  // namespace signstream

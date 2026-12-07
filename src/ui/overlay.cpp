@@ -39,8 +39,8 @@ void draw_hands(cv::Mat& image, std::span<const float, kFrameFloats> frame) {
     }
 }
 
-void draw_status(cv::Mat& image, const std::string& text) {
-    const cv::Point at(10, 25);
+void draw_status(cv::Mat& image, const std::string& text, int line) {
+    const cv::Point at(10, 25 + 30 * line);
     cv::putText(image, text, at, cv::FONT_HERSHEY_SIMPLEX, 0.7, {0, 0, 0}, 4, cv::LINE_AA);  // outline
     cv::putText(image, text, at, cv::FONT_HERSHEY_SIMPLEX, 0.7, {255, 255, 255}, 1, cv::LINE_AA);
 }

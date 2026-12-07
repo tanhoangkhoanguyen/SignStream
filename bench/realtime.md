@@ -2,7 +2,9 @@
 
 Machine: [HARDWARE.md](HARDWARE.md). Stages from `realtime.exe --log`'s latency log
 (`python -m signstream.bench.latency`): `features` = decoded frame to hand
-features, `displayed` = features to the window drawn, `end_to_end` = both.
+features, `classified` = features to classifier, activation and combos done
+(#34), `displayed` = to the window drawn, `end_to_end` = all. Runs before #34
+have no `classified` stage: their `displayed` is the window alone.
 
 ## Window refresh: `waitKey(1)` vs `pollKey()`
 

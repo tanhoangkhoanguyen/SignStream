@@ -1,12 +1,14 @@
 // Live sign recognition (P6): camera frames on their own thread, newest only
 // (#32) -> each player's hand features (#33, #67: up to 3 people who stood still
 // 0.5 s) -> classifier, single-time activation per player, combos (#34) ->
-// overlay (#35): each player's top label, the last sign or combo fired.
+// overlay (#35): each player's top label, the last sign or combo fired. A fired
+// sign or combo with a clip in assets/ plays it, looping, until q; meanwhile
+// nothing is processed, the camera thread only keeps its newest frame.
 // Measuring only, off by default so a live run keeps nothing per frame: with
 // --log, each frame's stage timestamps go to data/latency/<UTC time>.csv on exit
 // (#36), players joining and leaving to <UTC time>-players.csv (#67).
 //
-//   realtime [--log] [camera index | video]     q or Esc quits
+//   realtime [--log] [camera index | video]     q or Esc quits (q closes a clip)
 
 #include <algorithm>
 #include <array>
@@ -19,9 +21,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <opencv2/highgui.hpp>
+#include <opencv2/imgproc.hpp>
+#include <opencv2/videoio.hpp>
 
 #include "signstream/io/latest_frame.h"
 #include "signstream/labels.h"
@@ -37,6 +42,38 @@ namespace {
 
 constexpr float kTau = 0.8f;          // chosen on val takes (docs/TRAINING.md §8)
 constexpr double kShowEvent = 2;      // s a fired sign or combo stays on screen
+
+// The clip of each sign or combo that has one, in assets/ (local only, not in git).
+constexpr std::array<std::pair<std::string_view, std::string_view>, 9> kClips{{
+    {"unlimited_void", "Unlimited_Void.mp4"},
+    {"malevolent_shrine", "Malevolent_Shrine.mp4"},
+    {"chimera_shadow_garden", "Chimera_Shadow_Garden.mp4"},
+    {"coffin_of_the_iron_mountain", "Coffin_of_the_Iron_Mountain.mp4"},
+    {"divine_dogs", "Divine_Dog.mp4"},
+    {"nue", "Nue.mp4"},
+    {"mahoraga", "Mahoraga.mp4"},
+    {"triple_domain", "Triple_Domain_Expansion.mp4"},
+    {"self_embodiment", "Self-Embodiment_of_Perfection.mp4"},
+}};
+
+// Plays clip in the window, fitted into size (black bars), looping until q.
+void play_clip(const std::filesystem::path& clip, cv::Size size) {
+    cv::VideoCapture cap(clip.string());
+    const double fps = cap.get(cv::CAP_PROP_FPS);
+    const int delay = fps > 0 ? static_cast<int>(1000 / fps) : 33;
+    cv::Mat frame, shown(size, CV_8UC3, cv::Scalar::all(0));
+    while (cap.read(frame) || (cap.set(cv::CAP_PROP_POS_FRAMES, 0) && cap.read(frame))) {
+        const double scale = std::min(double(size.width) / frame.cols, double(size.height) / frame.rows);
+        const cv::Size fit(int(frame.cols * scale), int(frame.rows * scale));
+        cv::resize(frame, shown(cv::Rect((size.width - fit.width) / 2, (size.height - fit.height) / 2,
+                                         fit.width, fit.height)),
+                   fit, 0, 0, cv::INTER_AREA);
+        cv::imshow("SignStream", shown);
+        if (cv::waitKey(delay) == 'q') {
+            return;
+        }
+    }
+}
 
 struct PlayerActivation {
     int id;
@@ -69,6 +106,16 @@ int main(int argc, char** argv) {
         std::string_view event;  // the last sign or combo fired, at event_t s
         double event_t = -kShowEvent;
         std::string labels, shown_event;  // overlay lines, reused
+        std::vector<std::pair<std::string_view, std::filesystem::path>> clips;  // the ones found
+        for (const auto& [name, file] : kClips) {
+            if (std::filesystem::is_regular_file(root / "assets" / file)) {
+                clips.emplace_back(name, root / "assets" / file);
+            } else {
+                std::fprintf(stderr, "no clip for %.*s: assets/%.*s\n", int(name.size()), name.data(),
+                             int(file.size()), file.data());
+            }
+        }
+        const std::filesystem::path* clip = nullptr;  // to play after this frame
         std::optional<LatencyLog> log;  // with --log only
         std::optional<PlayerLog> player_log;
         if (logging) {
@@ -110,6 +157,8 @@ int main(int argc, char** argv) {
                     if (const auto name = combos.add(*fired)) {
                         event = *name;
                         event_t = t;
+                        const auto c = std::ranges::find(clips, event, &decltype(clips)::value_type::first);
+                        clip = c == clips.end() ? nullptr : &c->second;
                     }
                 }
             }
@@ -144,6 +193,11 @@ int main(int argc, char** argv) {
             }
             if (key == 'q' || key == 27) {
                 break;
+            }
+            if (clip) {
+                play_clip(*clip, frame.size());
+                clip = nullptr;
+                event_t = -kShowEvent;  // shown by the clip
             }
         }
         std::printf("frames shown: %zu, dropped: %zu\n", shown, source->dropped());

@@ -1,18 +1,21 @@
 """Reproduce the headline benchmarks (#38): python -m signstream.bench.run_all.
 
-On every manifest take, output under data/bench/<time>/ (local): ETL speed of
-the C++ extractor (6 workers x 2 ORT threads, #28) vs the Python flow
-(MediaPipe, one process), runs alternated, median wall time each (#31); then
-the landmark parity of the two (#24) and the test accuracy of the model config
-trained on each flow's landmarks (#31, accuracy.json); then where the time
-goes, on the first take of each label: C++ --profile vs the steps of the
-Python flow (#44). Rows go to bench/results.csv. Hours on the full data: run
-it on AC power with other apps closed.
+Output under data/bench/<time>/ (local). First, on a cool machine, realtime
+latency: the first test take of each label replayed through realtime --log at
+30 fps, in rounds, median over rounds (#36, latency.json). Then on every
+manifest take: ETL speed of the C++ extractor (6 workers x 2 ORT threads, #28)
+vs the Python flow (MediaPipe, one process), runs alternated, median wall time
+each (#31); the landmark parity of the two (#24) and the test accuracy of the
+model config trained on each flow's landmarks (#31, accuracy.json); last,
+where the time goes, on the first take of each label: C++ --profile vs the
+steps of the Python flow (#44). Rows go to bench/results.csv. Hours on the
+full data: run it on AC power with other apps closed.
 """
 
 import argparse
 import csv
 import json
+import re
 import statistics
 import subprocess
 import sys
@@ -20,6 +23,9 @@ import time
 from datetime import date
 from pathlib import Path
 
+import numpy as np
+
+from signstream.bench.latency import percentiles, stage_spans
 from signstream.data.build_manifest import MANIFEST
 from signstream.etl.extract import extract_all
 from signstream.etl.parity import compare, summarize
@@ -31,7 +37,8 @@ from signstream.train.final import train_and_test
 
 BENCH_DIR = ROOT / "data" / "bench"
 RESULTS = ROOT / "bench" / "results.csv"
-EXTRACT = ROOT / "build" / "Release" / ("extract.exe" if sys.platform == "win32" else "extract")
+EXE = ".exe" if sys.platform == "win32" else ""
+EXTRACT, REALTIME = (ROOT / "build" / "Release" / f"{app}{EXE}" for app in ("extract", "realtime"))
 CPP, PYTHON = "C++ + ONNX: 6 workers x 2 ORT threads", "Python: MediaPipe VIDEO mode one process"
 
 
@@ -47,17 +54,51 @@ def read_index(landmarks: Path) -> list[dict]:
         return list(csv.DictReader(f))
 
 
-def first_take_per_label(manifest: Path, sample: Path) -> None:
-    """Write to sample the manifest rows of each label's first take."""
-    with manifest.open(newline="", encoding="utf-8") as f:
-        reader = csv.DictReader(f)
-        rows = {}
-        for r in reader:
-            rows.setdefault(r["label"], r)
-    with sample.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, reader.fieldnames)
+def first_per_label(rows: list[dict]) -> list[dict]:
+    """Each label's first row, in row order."""
+    first = {}
+    for r in rows:
+        first.setdefault(r["label"], r)
+    return list(first.values())
+
+
+def write_manifest(path: Path, rows: list[dict]) -> None:
+    with path.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, rows[0].keys())
         w.writeheader()
-        w.writerows(rows.values())
+        w.writerows(rows)
+
+
+def parse_realtime(stdout: str) -> tuple[Path, int, int]:
+    """realtime --log's output -> (latency log, frames shown, frames dropped)."""
+    frames = re.search(r"^frames shown: (\d+), dropped: (\d+)$", stdout, re.M)
+    return Path(re.search(r"^latency: (.+)$", stdout, re.M)[1]), int(frames[1]), int(frames[2])
+
+
+def replay(takes: list[dict]) -> dict:
+    """One round of realtime --log over the takes: frames shown, dropped, p50/p99 ms per stage of all frames."""
+    spans, shown, dropped = [], 0, 0
+    for r in takes:
+        run = subprocess.run([str(REALTIME), "--log", str(ROOT / r["path"])], check=True, capture_output=True,
+                             text=True)
+        log, s, d = parse_realtime(run.stdout)
+        names, take_spans = stage_spans(log)
+        spans.append(take_spans)
+        shown, dropped = shown + s, dropped + d
+    return {"shown": shown, "dropped": dropped, "p50_p99_ms": percentiles(names, np.concatenate(spans))}
+
+
+def median_round(rounds: list[dict]) -> dict:
+    """Median over the rounds of each number: frames shown, dropped, each stage's p50 and p99."""
+    med = lambda values: float(np.median(values))
+    return {"shown": med([r["shown"] for r in rounds]), "dropped": med([r["dropped"] for r in rounds]),
+            "p50_p99_ms": {n: tuple(med([r["p50_p99_ms"][n][i] for r in rounds]) for i in (0, 1))
+                           for n in rounds[0]["p50_p99_ms"]}}
+
+
+def latency_line(r: dict) -> str:
+    return f"{r['shown']:.0f} frames shown, {r['dropped']:.0f} dropped; p50 / p99 ms " + ", ".join(
+        f"{n} {a:.1f} / {b:.1f}" for n, (a, b) in r["p50_p99_ms"].items())
 
 
 def parse_profile(stdout: str) -> dict[str, float]:
@@ -98,11 +139,23 @@ def main(argv=None) -> int:
     p.add_argument("--cpp-runs", type=int, default=3)
     p.add_argument("--python-runs", type=int, default=1)
     p.add_argument("--model", default="mlp_v2", help="run whose config is trained on each flow (#31)")
+    p.add_argument("--latency-rounds", type=int, default=3)
     args = p.parse_args(argv)
     cfg = read_config(RUNS_DIR / args.model)
-    if not EXTRACT.is_file():
-        p.error(f"{EXTRACT} not found, build Release first (README)")
+    for app in (EXTRACT, REALTIME):
+        if not app.is_file():
+            p.error(f"{app} not found, build Release first (README)")
     out = BENCH_DIR / time.strftime("%Y%m%d-%H%M%S")
+    out.mkdir(parents=True)
+    manifest = read_manifest(MANIFEST)  # MANIFEST takes as rows
+
+    replayed, rounds = first_per_label([r for r in manifest if r["split"] == "test"]), []
+    for i in range(args.latency_rounds):  # realtime latency (#36), before the hours of load heat the laptop
+        rounds.append(replay(replayed))
+        print(f"realtime round {i + 1}: {latency_line(rounds[-1])}", flush=True)
+    latency = {"takes": [r["take_id"] for r in replayed], "rounds": rounds, "median": median_round(rounds)}
+    (out / "latency.json").write_text(json.dumps(latency, indent=1), encoding="utf-8")
+    print(f"realtime on {len(replayed)} test takes, median of {len(rounds)} rounds: {latency_line(latency['median'])}")
 
     walls = {CPP: [], PYTHON: []}
     for i in range(max(args.cpp_runs, args.python_runs)):  # alternated, as in #31
@@ -126,7 +179,6 @@ def main(argv=None) -> int:
         print(f"speedup {speedup:.1f}x; parity: presence {100 * s['agree']:.2f}%, mean {s['mean']:.2f} px, "
               f"p95 {s['p95']:.2f} px, swapped {s['swapped']} / {s['two_hand']} two-hand frames")
 
-    manifest = read_manifest(MANIFEST)
     accuracy = {flow: train_and_test(manifest, cfg, out / f"{name}_0")[1]  # the model config on each flow (#31)
                 for flow, name, w in ((CPP, "cpp", walls[CPP]), (PYTHON, "python", walls[PYTHON])) if w}
     (out / "accuracy.json").write_text(json.dumps(accuracy, indent=1), encoding="utf-8")
@@ -136,7 +188,7 @@ def main(argv=None) -> int:
             f"{a[k]['precision']['idle']:.3f})" for k in ("raw", "clean")))
 
     sample = out / "sample.csv"  # where the time goes (#44)
-    first_take_per_label(MANIFEST, sample)
+    write_manifest(sample, first_per_label(manifest))
     cmd = [str(EXTRACT), "--manifest", str(sample), "--out", str(out / "stages_cpp"), "--profile"]
     run, cpp_wall = timed(lambda: subprocess.run(cmd, check=True, capture_output=True, text=True))
     sampled = read_index(out / "stages_cpp")

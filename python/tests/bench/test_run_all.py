@@ -2,8 +2,10 @@
 
 import csv
 
-from signstream.bench.run_all import (CPP, PYTHON, append_rows, first_take_per_label, parse_profile,
-                                      speed_rows, stage_row)
+from pathlib import Path
+
+from signstream.bench.run_all import (CPP, PYTHON, append_rows, first_per_label, median_round, parse_profile,
+                                      parse_realtime, speed_rows, stage_row, write_manifest)
 
 
 def test_speed_rows_median_per_flow_and_every_run():
@@ -23,11 +25,17 @@ def test_append_rows_keeps_the_header_and_leaves_missing_columns_empty(tmp_path)
     assert rows == [["issue", "config", "wall_s", "setup"], ["31", "old", "1.00", "x"], ["38", "new", "", "y"]]
 
 
-def test_first_take_per_label_in_manifest_order(tmp_path):
-    manifest, sample = tmp_path / "manifest.csv", tmp_path / "sample.csv"
-    manifest.write_text("take_id,label\nnue/3,nue\nnue/1,nue\nidle/2,idle\nidle/0,idle\n", encoding="utf-8")
-    first_take_per_label(manifest, sample)
-    assert sample.read_text(encoding="utf-8").splitlines() == ["take_id,label", "nue/3,nue", "idle/2,idle"]
+def test_first_per_label_in_row_order_written_as_a_manifest(tmp_path):
+    rows = [{"take_id": t, "label": t.split("/")[0]} for t in ("nue/3", "nue/1", "idle/2", "idle/0")]
+    write_manifest(tmp_path / "sample.csv", first_per_label(rows))
+    assert (tmp_path / "sample.csv").read_text(encoding="utf-8").splitlines() == [
+        "take_id,label", "nue/3,nue", "idle/2,idle"]
+
+
+def test_parse_realtime_reads_the_log_path_and_frame_counts():
+    stdout = "\n".join(["frames shown: 590, dropped: 10", "player ids: 1", "latency: C:/data/latency/x.csv",
+                        "players: C:/data/latency/x-players.csv", ""])
+    assert parse_realtime(stdout) == (Path("C:/data/latency/x.csv"), 590, 10)
 
 
 def test_parse_profile_reads_the_table_after_its_header():
@@ -40,3 +48,10 @@ def test_stage_row_fills_known_stage_columns_and_lists_every_stage():
     assert {k: v for k, v in row.items() if k.endswith("_ms_per_frame")} == {"decode_ms_per_frame": "1.00"}
     assert (row["issue"], row["wall_s"], row["frames"]) == (44, "52.35", 7800)
     assert row["setup"] == "run_all; first take of each label; decode 1.00 ms/frame 25.0%, hand models 3.00 ms/frame 75.0%"
+
+
+def test_median_round_takes_each_number_over_the_rounds():
+    rounds = [{"shown": s, "dropped": 600 - s, "p50_p99_ms": {"features": (p50, p99), "displayed": (1, 2)}}
+              for s, p50, p99 in ((590, 20, 30), (100, 400, 900), (580, 22, 28))]
+    assert median_round(rounds) == {"shown": 580, "dropped": 20,
+                                    "p50_p99_ms": {"features": (22, 30), "displayed": (1, 2)}}

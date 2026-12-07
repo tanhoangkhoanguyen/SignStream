@@ -6,7 +6,8 @@
 // nothing is processed, the camera thread only keeps its newest frame.
 // Measuring only, off by default so a live run keeps nothing per frame: with
 // --log, each frame's stage timestamps go to data/latency/<UTC time>.csv on exit
-// (#36), players joining and leaving to <UTC time>-players.csv (#67).
+// (#36), players joining and leaving to <UTC time>-players.csv (#67), and no
+// clip plays, so a replayed video runs to its end unattended (#38).
 //
 //   realtime [--log] [camera index | video]     q or Esc quits (q closes a clip)
 
@@ -198,7 +199,7 @@ int main(int argc, char** argv) {
             if (key == 'q' || key == 27) {
                 break;
             }
-            if (clip) {
+            if (clip && !logging) {
                 play_clip(*clip);
                 clip = nullptr;
                 event_t = -kShowEvent;  // shown by the clip

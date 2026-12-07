@@ -20,7 +20,7 @@ trained on its landmarks scores 96.3% vs 88.0% on raw test frames
 | `tests/`                         | C++ unit tests, same folders as `src/`            |
 | `apps/`                          | C++ executables (extract, track, later realtime)  |
 | `tools/`                         | C++ setup checks (hello_cv, hello_ort)            |
-| `python/signstream/`             | Python package: `data/` (record, manifest), `hands/` (models, ONNX pipeline), `etl/` (extract, features), `train/`, `bench/` (latency stats) |
+| `python/signstream/`             | Python package: `data/` (record, manifest), `hands/` (models, ONNX pipeline), `etl/` (extract, features), `train/`, `bench/` (latency stats, `run_all`) |
 | `python/tests/`                  | Python tests, same folders as the package; `golden/` holds C++ parity data |
 | `bench/`                         | Benchmark results                                 |
 | `data/`                          | Local datasets (not versioned)                    |
@@ -114,6 +114,26 @@ uv run python -m signstream.train.tau --name <run>     # activation tau on val s
 uv run python -m signstream.train.export --name <run>  # -> models/classifier.onnx with tau, parity checked
 uv run python -m signstream.train.swap_rate            # hand-slot swaps per label and split
 ```
+
+## Benchmarks
+
+One command reruns the headline numbers on every manifest take (needs the
+Release build and a trained run; hours, so on AC power with other apps closed):
+
+```sh
+uv run python -m signstream.bench.run_all   # --cpp-runs 3 --python-runs 1 --model mlp_v2
+```
+
+| Step | Output | Recorded in |
+|---|---|---|
+| ETL speed, C++ vs Python, runs alternated, median | `bench/results.csv` (issue 38) | [bench/parity.md](bench/parity.md) |
+| Landmark parity of the two flows | printed | [bench/parity.md](bench/parity.md) |
+| Model config trained on each flow's landmarks, test raw and clean | `accuracy.json` | [bench/parity.md](bench/parity.md) |
+| Time per stage, first take of each label | `bench/results.csv` (issue 44) | [bench/parity.md](bench/parity.md) |
+| Realtime latency, first test take of each label replayed at 30 fps | `latency.json` | [bench/realtime.md](bench/realtime.md) |
+
+JSON files and landmarks go to `data/bench/<time>/` (local only). One-off
+experiments (thread counts, INT8, refresh calls) stay in their bench pages.
 
 ## References
 

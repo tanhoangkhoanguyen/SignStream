@@ -2,7 +2,7 @@
 // (#32) -> each player's hand features (#33, #67: up to 3 people who stood still
 // 0.5 s) -> classifier, single-time activation per player, combos (#34) ->
 // overlay (#35): each player's top label, the last sign or combo fired. A fired
-// sign or combo with a clip in assets/ plays it, looping, until q; meanwhile
+// sign or combo with a clip in assets/ plays it full screen, looping, until q; meanwhile
 // nothing is processed, the camera thread only keeps its newest frame.
 // Measuring only, off by default so a live run keeps nothing per frame: with
 // --log, each frame's stage timestamps go to data/latency/<UTC time>.csv on exit
@@ -56,11 +56,14 @@ constexpr std::array<std::pair<std::string_view, std::string_view>, 9> kClips{{
     {"self_embodiment", "Self-Embodiment_of_Perfection.mp4"},
 }};
 
-// Plays clip in the window, fitted into size (black bars), looping until q.
-void play_clip(const std::filesystem::path& clip, cv::Size size) {
+// Plays clip in a full-screen window, fitted (black bars), looping until q.
+void play_clip(const std::filesystem::path& clip) {
     cv::VideoCapture cap(clip.string());
     const double fps = cap.get(cv::CAP_PROP_FPS);
     const int delay = fps > 0 ? static_cast<int>(1000 / fps) : 33;
+    cv::namedWindow("clip", cv::WINDOW_NORMAL);
+    cv::setWindowProperty("clip", cv::WND_PROP_FULLSCREEN, cv::WINDOW_FULLSCREEN);
+    const cv::Size size = cv::getWindowImageRect("clip").size();  // the screen's
     cv::Mat frame, shown(size, CV_8UC3, cv::Scalar::all(0));
     while (cap.read(frame) || (cap.set(cv::CAP_PROP_POS_FRAMES, 0) && cap.read(frame))) {
         const double scale = std::min(double(size.width) / frame.cols, double(size.height) / frame.rows);
@@ -68,11 +71,12 @@ void play_clip(const std::filesystem::path& clip, cv::Size size) {
         cv::resize(frame, shown(cv::Rect((size.width - fit.width) / 2, (size.height - fit.height) / 2,
                                          fit.width, fit.height)),
                    fit, 0, 0, cv::INTER_AREA);
-        cv::imshow("SignStream", shown);
+        cv::imshow("clip", shown);
         if (cv::waitKey(delay) == 'q') {
-            return;
+            break;
         }
     }
+    cv::destroyWindow("clip");
 }
 
 struct PlayerActivation {
@@ -196,7 +200,7 @@ int main(int argc, char** argv) {
                 break;
             }
             if (clip) {
-                play_clip(*clip, frame.size());
+                play_clip(*clip);
                 clip = nullptr;
                 event_t = -kShowEvent;  // shown by the clip
             }

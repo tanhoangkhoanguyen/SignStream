@@ -16,4 +16,7 @@ inline constexpr std::array<std::string_view, 13> kLabels{
 inline constexpr std::size_t kIdle = kLabels.size() - 1;
 static_assert(kLabels[kIdle] == "idle");
 
+// Class probabilities in kLabels order.
+using Probs = std::array<float, kLabels.size()>;
+
 }  // namespace signstream

@@ -1,6 +1,5 @@
 #pragma once
 
-#include <array>
 #include <filesystem>
 #include <span>
 #include <vector>
@@ -10,9 +9,6 @@
 #include "signstream/vision/onnx_model.h"
 
 namespace signstream {
-
-// Class probabilities in kLabels order.
-using Probs = std::array<float, kLabels.size()>;
 
 // models/classifier.onnx (signstream.train.export) on each player's features.
 class Classifier {

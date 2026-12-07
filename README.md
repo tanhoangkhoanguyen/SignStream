@@ -4,13 +4,39 @@ Real-time hand-sign recognition (Jujutsu Kaisen domain expansions and summons) b
 C++ inference pipeline. An offline ETL turns videos into normalized hand-landmark
 tensors using multithreaded decode and batched ONNX Runtime inference, benchmarked
 against a Python/MediaPipe baseline. A PyTorch per-frame MLP is trained on those
-tensors and exported to ONNX. A low-latency C++ app then runs the same normalization
-code on webcam frames, so training and serving share one preprocessing path.
+tensors and exported to ONNX. A low-latency C++ app then runs the same hand models and
+normalization on webcam frames (the C++ normalization is checked against the Python
+one on golden data), so training and serving share one preprocessing definition.
 
 On the 75 recorded takes (45,000 frames, one laptop CPU), the C++ extractor is
 4.0x faster than the Python/MediaPipe flow (697 s vs 2798 s, median), and the model
 trained on its landmarks scores 96.3% vs 88.0% on raw test frames
 ([bench/parity.md](bench/parity.md)).
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph offline["Offline (ETL + training)"]
+        rec["record<br/>HuffYUV takes"] --> man["manifest<br/>split by take"]
+        man --> ext["C++ extract<br/>6 workers, prefetched decode,<br/>palm + landmark ONNX"]
+        ext --> sh["landmark shards<br/>(T, 2, 21, 4)"]
+        sh --> tr["PyTorch MLP<br/>normalize -> 170 features<br/>CV, final, tau"]
+        tr --> onnx["classifier.onnx<br/>labels + tau"]
+    end
+    subgraph online["Online (C++ realtime)"]
+        cam["camera thread<br/>newest frame only"] --> pl["players: pose detector<br/>+ hand tracking (palm + landmark ONNX)"]
+        pl --> nf["normalize<br/>(same spec as training)"]
+        nf --> cls["classifier"]
+        cls --> act["activation (tau)<br/>+ combos"]
+        act --> ov["overlay / clip"]
+    end
+    onnx --> cls
+```
+
+Specs both sides follow: [docs/FORMAT.md](docs/FORMAT.md) (landmarks, normalization),
+[docs/MODELS.md](docs/MODELS.md) (hand models), [docs/TRAINING.md](docs/TRAINING.md)
+(classifier, activation).
 
 ## Layout
 
@@ -18,7 +44,7 @@ trained on its landmarks scores 96.3% vs 88.0% on raw test frames
 |----------------------------------|---------------------------------------------------|
 | `include/signstream/`, `src/`    | C++ library: `io/` (video, shards), `vision/` (hand models, tracking), `pipeline/` (extract, normalize) |
 | `tests/`                         | C++ unit tests, same folders as `src/`            |
-| `apps/`                          | C++ executables (extract, track, later realtime)  |
+| `apps/`                          | C++ executables (extract, track, realtime)        |
 | `tools/`                         | C++ setup checks (hello_cv, hello_ort)            |
 | `python/signstream/`             | Python package: `data/` (record, manifest), `hands/` (models, ONNX pipeline), `etl/` (extract, features), `train/`, `bench/` (latency stats, `run_all`) |
 | `python/tests/`                  | Python tests, same folders as the package; `golden/` holds C++ parity data |

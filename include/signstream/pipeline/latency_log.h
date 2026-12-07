@@ -12,7 +12,11 @@ namespace signstream {
 class LatencyLog {
 public:
     using Clock = std::chrono::steady_clock;
-    enum Stamp { kCaptured, kFeatures, kDisplayed, kStampCount };
+    // Frame captured, hand features, classified (classifier, activation,
+    // combos), window drawn.
+    enum Stamp { kCaptured, kFeatures, kClassified, kDisplayed, kStampCount };
+    static constexpr std::array<const char*, kStampCount> kNames{"captured", "features", "classified",
+                                                                "displayed"};
     using Frame = std::array<Clock::time_point, kStampCount>;
 
     void add(const Frame& frame) { frames_.push_back(frame); }

@@ -162,6 +162,7 @@ int main(int argc, char** argv) {
                     }
                 }
             }
+            stamps[LatencyLog::kClassified] = Clock::now();
             std::size_t hands = 0;
             for (const PlayerFrame& p : players) {
                 draw_hands(frame, p.raw);

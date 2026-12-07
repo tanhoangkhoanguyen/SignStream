@@ -76,7 +76,7 @@ regular flow, `extract_all` (MediaPipe, one process). C++: `extract.exe`
 C++ runs spread widely (laptop clocks under long load, [HARDWARE.md](HARDWARE.md));
 even the slowest is 2.6x faster than the fastest Python run.
 
-**Accuracy:** the `mlp_baseline` config trained on each flow's landmarks
+**Accuracy:** the MLP config of [models.md](models.md) trained on each flow's landmarks
 (train split, early stopping on val), test once:
 
 | Landmarks | Test raw (9,000 frames) | Idle precision (raw) | Test clean |

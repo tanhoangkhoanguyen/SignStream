@@ -2,10 +2,12 @@
 
 runs/<name>/model.pt -> models/classifier.onnx, one file. Input "features"
 (batch, 170) float32, output "logits" (batch, 13). Metadata "labels" = LABELS
-joined by commas, so C++ takes the label order from the model itself.
+joined by commas, so C++ takes the label order from the model itself, and
+"tau" = the activation τ of runs/<name>/activation.json (signstream.train.tau).
 """
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -24,11 +26,12 @@ CLASSIFIER = MODELS_DIR / "classifier.onnx"
 TOLERANCE = 1e-4  # max abs logit diff, ONNX Runtime vs PyTorch
 
 
-def export(model: torch.nn.Module, path: Path) -> None:
+def export(model: torch.nn.Module, path: Path, tau: float) -> None:
     program = torch.onnx.export(model.eval(), (torch.zeros(2, N_FEATURES),), dynamo=True,
                                 verbose=False, input_names=["features"], output_names=["logits"],
                                 dynamic_shapes=({0: torch.export.Dim("batch")},))
     program.model.metadata_props["labels"] = ",".join(LABELS)
+    program.model.metadata_props["tau"] = str(tau)
     program.save(path, external_data=False)
 
 
@@ -46,12 +49,15 @@ def main(argv=None) -> int:
     out = RUNS_DIR / p.parse_args(argv).name
     if not (out / "model.pt").is_file():
         p.error(f"{out / 'model.pt'} not found, run signstream.train.final first")
+    if not (out / "activation.json").is_file():
+        p.error(f"{out / 'activation.json'} not found, run signstream.train.tau first")
 
     model = load_model(out)
-    export(model, CLASSIFIER)
+    tau = json.loads((out / "activation.json").read_text(encoding="utf-8"))["tau"]
+    export(model, CLASSIFIER, tau)
     X, _, _ = load_takes([r for r in read_manifest() if r["split"] == "test"])
     diff = max_diff(model, CLASSIFIER, X[torch.linspace(0, len(X) - 1, 100).long()])  # across takes
-    print(f"wrote {CLASSIFIER}; max abs diff vs PyTorch on 100 test frames: {diff:.1e}")
+    print(f"wrote {CLASSIFIER} (tau {tau}); max abs diff vs PyTorch on 100 test frames: {diff:.1e}")
     if diff >= TOLERANCE:
         print(f"error: diff above {TOLERANCE}", file=sys.stderr)
         return 1

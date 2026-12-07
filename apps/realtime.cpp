@@ -40,7 +40,6 @@
 
 namespace {
 
-constexpr float kTau = 0.8f;          // chosen on val takes (docs/TRAINING.md §8)
 constexpr double kShowEvent = 2;      // s a fired sign or combo stays on screen
 
 // The clip of each sign or combo that has one, in assets/ (local only, not in git).
@@ -152,7 +151,7 @@ int main(int argc, char** argv) {
             for (std::size_t i = 0; i < players.size(); ++i) {
                 auto it = std::ranges::find(activations, players[i].id, &PlayerActivation::id);
                 if (it == activations.end()) {
-                    it = activations.insert(it, {players[i].id, Activation(kTau)});
+                    it = activations.insert(it, {players[i].id, Activation(classifier.tau())});
                 }
                 const std::size_t top = std::ranges::max_element(probs[i]) - probs[i].begin();
                 std::format_to(std::back_inserter(labels), "P{} {} {:.2f}  ", players[i].id, kLabels[top],

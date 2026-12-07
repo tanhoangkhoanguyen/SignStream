@@ -66,18 +66,36 @@ TEST(Classifier, NoPlayers) {
     EXPECT_TRUE(classifier.run({}).empty());
 }
 
-// The same model with one label renamed (same length, so the file stays valid).
-TEST(Classifier, OtherLabelsFailAtLoad) {
-    SKIP_WITHOUT_CLASSIFIER();
+// The model's bytes with `from` replaced by `to` (same length, so the file stays valid).
+void expect_load_fails(const std::string& from, const std::string& to) {
     std::ifstream in(kModel, std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(in)), {});
-    const std::size_t at = bytes.find("unlimited_void");
-    ASSERT_NE(at, std::string::npos);
-    bytes.replace(at, 14, "unlimited_voix");
-    const fs::path renamed = fs::temp_directory_path() / "signstream_classifier_renamed.onnx";
-    std::ofstream(renamed, std::ios::binary) << bytes;
-    EXPECT_THROW(Classifier{renamed}, std::runtime_error);
-    fs::remove(renamed);
+    const std::size_t at = bytes.find(from);
+    ASSERT_NE(at, std::string::npos) << from;
+    bytes.replace(at, to.size(), to);
+    const fs::path patched = fs::temp_directory_path() / "signstream_classifier_patched.onnx";
+    std::ofstream(patched, std::ios::binary) << bytes;
+    EXPECT_THROW(Classifier{patched}, std::runtime_error) << to;
+    fs::remove(patched);
+}
+
+TEST(Classifier, OtherLabelsFailAtLoad) {
+    SKIP_WITHOUT_CLASSIFIER();
+    expect_load_fails("unlimited_void", "unlimited_voix");
+}
+
+// τ comes from the model: its "tau" metadata (key, then a 3-byte value "0.x").
+TEST(Classifier, TauFromTheModel) {
+    SKIP_WITHOUT_CLASSIFIER();
+    const float tau = Classifier(kModel).tau();
+    EXPECT_GT(tau, 0.0f);
+    EXPECT_LT(tau, 1.0f);
+    EXPECT_FLOAT_EQ(tau, std::stof(OnnxModel(kModel).metadata("tau")));
+    const std::string key("\x03tau\x12\x03", 6);
+    expect_load_fails(key, "\x03tav");      // no tau
+    expect_load_fails(key, key + "1");      // tau 1.x: out of (0, 1)
+    expect_load_fails(key, key + "x");      // not a number
+    expect_load_fails(key, key + ".9x");    // a number, then junk
 }
 
 }  // namespace

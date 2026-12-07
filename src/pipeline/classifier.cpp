@@ -1,6 +1,7 @@
 #include "signstream/pipeline/classifier.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -17,6 +18,12 @@ Classifier::Classifier(const std::filesystem::path& model) : model_(model, 1, kM
     const std::string stored = model_.metadata("labels");
     if (stored != labels) {
         throw std::runtime_error("classifier labels \"" + stored + "\", expected \"" + labels + "\"");
+    }
+    const std::string tau = model_.metadata("tau");
+    // A parse error leaves tau_ at 0 and stops before the end.
+    const char* last = tau.data() + tau.size();
+    if (std::from_chars(tau.data(), last, tau_).ptr != last || !(tau_ > 0 && tau_ < 1)) {
+        throw std::runtime_error("classifier tau \"" + tau + "\", expected a number in (0, 1)");
     }
     if (model_.input().size() != kMaxPlayers * kFeatures || model_.output_count() != 1 ||
         model_.output(0).size() != kLabels.size()) {

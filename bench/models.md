@@ -54,8 +54,9 @@ fire when the top sign beats the second by more than τ, the same sign again
 after 15 idle frames). No continuous recording: streams are spliced from raw
 takes, 50 per split, each the 12 signs in random order, 1.5–3 s of a sign take
 between 1–3 s of an idle take. Probabilities from this model, as the C++
-`Classifier`; the activation is a Python copy of `Activation`, checked on its
-unit tests. τ chosen on val, test run once.
+`Classifier`; the activation is a Python copy of `Activation`, tested on the
+same cases. τ chosen on val (best Levenshtein, ties → lower τ), test run once:
+`python -m signstream.train.tau --name mlp_baseline` (runs/<name>/activation.json).
 
 - **Levenshtein:** 1 − edit distance(fired signs, true signs) / 12 (Köpüklü et al.).
 - **Reaction:** sign start to fired, correct fires.
@@ -70,8 +71,8 @@ unit tests. τ chosen on val, test run once.
 | **0.8** | **0.857** | 14 / 0 / 34 | 0.27 / 0.27 s | 1 | 11 / 12 |
 | 0.9 | 0.857 | 17 / 0 / 53 | 0.30 / 0.30 s | 1 | 12 / 12 |
 
-**τ = 0.8:** as good as 0.9 on val and a little faster; a live webcam gives less
-confident probabilities, so the lower one misses fewer signs.
+**τ = 0.8:** ties 0.9 on val and is a little faster; the lower τ also suits a
+live webcam, whose probabilities are less confident.
 
 **Test, τ = 0.8:** Levenshtein **0.957**; 574 of 600 signs fired, 0 wrong, 0
 extra; reaction 0.27 s (p50 and p95); 0 idle fires in 1 min; whole takes 12 / 12.

@@ -16,9 +16,9 @@ import torch
 from signstream.data.labels import LABELS
 from signstream.etl.features import N_FEATURES
 from signstream.hands.get_models import MODELS_DIR
-from signstream.train.cv import RUNS_DIR, read_config
+from signstream.train.cv import RUNS_DIR
 from signstream.train.dataset import load_takes, read_manifest
-from signstream.train.model import mlp
+from signstream.train.final import load_model
 
 CLASSIFIER = MODELS_DIR / "classifier.onnx"
 TOLERANCE = 1e-4  # max abs logit diff, ONNX Runtime vs PyTorch
@@ -47,9 +47,7 @@ def main(argv=None) -> int:
     if not (out / "model.pt").is_file():
         p.error(f"{out / 'model.pt'} not found, run signstream.train.final first")
 
-    cfg = read_config(out)
-    model = mlp(cfg.hidden, cfg.dropout)
-    model.load_state_dict(torch.load(out / "model.pt"))
+    model = load_model(out)
     export(model, CLASSIFIER)
     X, _, _ = load_takes([r for r in read_manifest() if r["split"] == "test"])
     diff = max_diff(model, CLASSIFIER, X[torch.linspace(0, len(X) - 1, 100).long()])  # across takes

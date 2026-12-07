@@ -110,6 +110,7 @@ Each step writes to `runs/<name>/` (local only):
 ```sh
 uv run python -m signstream.train.cv --name <run>      # 4-fold CV by take x 3 seeds; never loads test
 uv run python -m signstream.train.final --name <run>   # final model (train, early stop on val), test once
+uv run python -m signstream.train.tau --name <run>     # activation tau on val streams, test once
 uv run python -m signstream.train.export --name <run>  # -> models/classifier.onnx, parity checked
 uv run python -m signstream.train.swap_rate            # hand-slot swaps per label and split
 ```

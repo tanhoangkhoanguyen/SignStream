@@ -8,6 +8,7 @@ test split once, on cleaned and on raw frames, into test.json.
 import argparse
 import json
 import sys
+from pathlib import Path
 
 import torch
 
@@ -16,16 +17,30 @@ from signstream.train.cv import RUNS_DIR, read_config
 from signstream.train.dataset import load_takes, read_manifest
 from signstream.train.fit import fit
 from signstream.train.metrics import confusion, scores
+from signstream.train.model import mlp
 
 IDLE = LABELS.index("idle")
 
 
+def load_model(out: Path) -> torch.nn.Module:
+    """The trained model of run dir out (model.pt), in eval mode."""
+    cfg = read_config(out)
+    model = mlp(cfg.hidden, cfg.dropout)
+    model.load_state_dict(torch.load(out / "model.pt"))
+    return model.eval()
+
+
+def probabilities(model: torch.nn.Module, X: torch.Tensor) -> torch.Tensor:
+    """Class probabilities per frame; frames without hands are idle, as in realtime."""
+    with torch.inference_mode():
+        probs = model(X).softmax(1)
+        probs[~X.any(1)] = torch.nn.functional.one_hot(torch.tensor(IDLE), len(LABELS)).float()
+    return probs
+
+
 def predict(model: torch.nn.Module, X: torch.Tensor) -> torch.Tensor:
     """Label per frame; frames without hands are idle, as in realtime."""
-    with torch.inference_mode():
-        pred = model(X).argmax(1)
-        pred[~X.any(1)] = IDLE
-    return pred
+    return probabilities(model, X).argmax(1)
 
 
 def main(argv=None) -> int:

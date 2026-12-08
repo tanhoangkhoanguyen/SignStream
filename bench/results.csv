@@ -14,3 +14,7 @@ issue,date,config,takes,frames,runs,wall_s,decode_ms_per_frame,palm_ms_per_frame
 31,2026-12-06,C++ + ONNX: 6 workers x 2 ORT threads,75,45000,3,696.51,,,,,real takes (s1 600 frames each); median of 1025 / 697 / 569 s; AC power
 44,2026-12-06,Python: MediaPipe VIDEO mode one process,13,7800,1,521.80,0.89,,,,one take per label; MediaPipe (palm + landmark) 64.93 ms/frame = 97.8%; AC power
 44,2026-12-06,C++ + ONNX: 6 workers x 2 ORT threads,13,7800,1,102.88,0.15,6.56,58.91,,one take per label; stage times summed over workers; AC power
+38,2026-12-08,C++ + ONNX: 6 workers x 2 ORT threads,150,90000,3,755.10,,,,,run_all; runs 747 / 765 / 755 s
+38,2026-12-08,Python: MediaPipe VIDEO mode one process,150,90000,1,1637.24,,,,,run_all; runs 1637 s
+44,2026-12-08,C++ + ONNX: 6 workers x 2 ORT threads (stage times summed over workers),13,7800,1,66.82,0.09,4.93,42.49,,"run_all; first take of each label; decode 0.09 ms/frame 0.2%, palm 4.93 ms/frame 10.4%, landmark 42.49 ms/frame 89.4%, write 0.00 ms/frame 0.0%"
+44,2026-12-08,Python: MediaPipe VIDEO mode one process,13,7800,1,139.47,0.57,,,,"run_all; first take of each label; decode 0.57 ms/frame 3.3%, convert 0.21 ms/frame 1.2%, hand models 16.64 ms/frame 95.2%, to frame 0.06 ms/frame 0.3%, write 0.00 ms/frame 0.0%"

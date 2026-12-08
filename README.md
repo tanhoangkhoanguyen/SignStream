@@ -8,10 +8,14 @@ tensors and exported to ONNX. A low-latency C++ app then runs the same hand mode
 normalization on webcam frames (the C++ normalization is checked against the Python
 one on golden data), so training and serving share one preprocessing definition.
 
-On the 75 recorded takes (45,000 frames, one laptop CPU), the C++ extractor is
-4.0x faster than the Python/MediaPipe flow (697 s vs 2798 s, median), and the model
-trained on its landmarks scores 96.3% vs 88.0% on raw test frames
-([bench/parity.md](bench/parity.md)).
+On 150 recorded takes (90,000 frames, one laptop CPU), the C++ extractor is 2.2x
+faster than the Python/MediaPipe flow (755 s vs 1637 s, median). The gain comes
+from running 6 takes in parallel: per frame, the hand models cost no less than in
+Python. The model trained on its landmarks scores 89.8% vs 88.3% on raw test
+frames ([bench/parity.md](bench/parity.md)) and 98.7% on cleaned ones
+([bench/models.md](bench/models.md)). The realtime app takes 19.7 ms p50 / 30.5 ms
+p99 from captured frame to display ([bench/realtime.md](bench/realtime.md)). One
+person, one setting: see the limits in [bench/models.md](bench/models.md).
 
 ## Architecture
 

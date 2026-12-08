@@ -43,14 +43,14 @@ def test_reviewed_frames_not_exported_yet(tmp_path):
 
 
 def test_reviewed_frames_lists_remaining_images_of_exported_takes(tmp_path):
-    for take_id, frames in [("self/nue/s1_000", [0, 2, 10]), ("self/nue/s1_001", [0]),
-                            ("self/idle/s1_000", [3])]:
+    for take_id, frames in [("self/nue/000", [0, 2, 10]), ("self/nue/001", [0]),
+                            ("self/idle/000", [3])]:
         for i in frames:
             image_path(tmp_path, take_id, i).parent.mkdir(parents=True, exist_ok=True)
             image_path(tmp_path, take_id, i).touch()
-    image_path(tmp_path, "self/nue/s1_001", 0).unlink()  # every image deleted
-    (tmp_path / EXPORTED).write_text("self/nue/s1_000\nself/nue/s1_001\n", encoding="utf-8")
+    image_path(tmp_path, "self/nue/001", 0).unlink()  # every image deleted
+    (tmp_path / EXPORTED).write_text("self/nue/000\nself/nue/001\n", encoding="utf-8")
     kept = reviewed_frames(tmp_path)
-    assert kept.keys() == {"self/nue/s1_000", "self/nue/s1_001"}  # idle not exported
-    assert sorted(kept["self/nue/s1_000"]) == [0, 2, 10]
-    assert kept["self/nue/s1_001"] == []  # all frames dropped, not "not reviewed"
+    assert kept.keys() == {"self/nue/000", "self/nue/001"}  # idle not exported
+    assert sorted(kept["self/nue/000"]) == [0, 2, 10]
+    assert kept["self/nue/001"] == []  # all frames dropped, not "not reviewed"

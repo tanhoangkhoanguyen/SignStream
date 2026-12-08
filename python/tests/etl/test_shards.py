@@ -23,11 +23,11 @@ def read_index(d):
 def test_writes_takes_and_index(tmp_path):
     a, b = take(5, 1), take(3, 2)
     with ShardWriter(tmp_path) as w:
-        w.add("self/nue/s1_001", a)
-        w.add("self/idle/s1_001", b)
+        w.add("self/nue/001", a)
+        w.add("self/idle/001", b)
     rows = read_index(tmp_path)
-    assert rows == [list(INDEX_COLUMNS), ["self/nue/s1_001", "shard_000.npy", "0", "5"],
-                    ["self/idle/s1_001", "shard_000.npy", "5", "3"]]
+    assert rows == [list(INDEX_COLUMNS), ["self/nue/001", "shard_000.npy", "0", "5"],
+                    ["self/idle/001", "shard_000.npy", "5", "3"]]
     np.testing.assert_array_equal(np.load(tmp_path / "shard_000.npy"), np.concatenate([a, b]))
     assert sorted(p.name for p in tmp_path.iterdir()) == ["index.csv", "shard_000.npy"]
 
@@ -83,7 +83,7 @@ def test_refuses_to_overwrite(tmp_path):
 
 
 def test_round_trip_across_shards(tmp_path):
-    takes = {f"self/nue/s1_{i:03d}": take(n, i) for i, n in enumerate([4, 6, 1, 9, 3])}
+    takes = {f"self/nue/{i:03d}": take(n, i) for i, n in enumerate([4, 6, 1, 9, 3])}
     with ShardWriter(tmp_path, shard_bytes=10 * FRAME_BYTES) as w:
         for take_id, frames in takes.items():
             w.add(take_id, frames)

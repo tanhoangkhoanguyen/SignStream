@@ -16,8 +16,8 @@ import numpy as np
 WARMUP_FRAMES = 30  # ~1 s at 30 fps: ONNX Runtime's first runs are slow
 
 
-def stage_percentiles(log: Path) -> dict[str, tuple[float, float]]:
-    """Stage name -> (p50, p99) in ms, over the frames after the warm-up."""
+def stage_spans(log: Path) -> tuple[list[str], np.ndarray]:
+    """Stage names and their spans in ms, (frames after the warm-up, stages)."""
     with log.open(newline="", encoding="utf-8") as f:
         header = next(csv.reader(f))
     stamps = np.loadtxt(log, delimiter=",", skiprows=1, ndmin=2)[WARMUP_FRAMES:, 1:]
@@ -31,8 +31,18 @@ def stage_percentiles(log: Path) -> dict[str, tuple[float, float]]:
         np.diff(stamps, axis=1), 
         stamps[:, -1] - stamps[:, 0]
     ])
+    return names, spans
+
+
+def percentiles(names: list[str], spans: np.ndarray) -> dict[str, tuple[float, float]]:
+    """Stage name -> (p50, p99) in ms."""
     p50, p99 = np.percentile(spans, [50, 99], axis=0)
     return {n: (float(a), float(b)) for n, a, b in zip(names, p50, p99)}
+
+
+def stage_percentiles(log: Path) -> dict[str, tuple[float, float]]:
+    """Stage name -> (p50, p99) in ms, over the frames after the warm-up."""
+    return percentiles(*stage_spans(log))
 
 
 def main() -> int:

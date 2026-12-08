@@ -13,10 +13,10 @@ from signstream.paths import ROOT
 
 RAW_DIR = ROOT / "data" / "raw"
 MANIFEST = ROOT / "data" / "manifest.csv"
-COLUMNS = ("take_id", "path", "label", "source", "group", "split")
+COLUMNS = ("take_id", "path", "label", "source", "split")
 TEST_FRAC = VAL_FRAC = 0.2
 
-_TAKE_RE = re.compile(r"(s\d+)_(\d{3,})\.mkv")
+_TAKE_RE = re.compile(r"(\d{3,})\.mkv")
 _LABEL_ORDER = {label: i for i, label in enumerate(LABELS)}
 _OS_JUNK = frozenset({"Thumbs.db", "desktop.ini", ".DS_Store"})  # created by file browsers
 
@@ -24,7 +24,7 @@ _OS_JUNK = frozenset({"Thumbs.db", "desktop.ini", ".DS_Store"})  # created by fi
 def scan(raw_dir: Path) -> tuple[list[dict], list[str]]:
     """Return (takes, unexpected files), in one walk over raw_dir.
 
-    Anything that is not data/raw/self/<label>/<session>_<idx>.mkv is unexpected,
+    Anything that is not data/raw/self/<label>/<idx>.mkv is unexpected,
     including *.part.mkv left by a crashed recording.
     """
     takes, unexpected = [], []
@@ -43,15 +43,13 @@ def scan(raw_dir: Path) -> tuple[list[dict], list[str]]:
             if not m:
                 unexpected.append(rel)
                 continue
-            session = m[1]
             takes.append({
                 "take_id": rel.removesuffix(".mkv"),
                 "path": f"data/raw/{rel}",
                 "label": label,
                 "source": "self",
-                "group": session,
-                # Natural order: label as in LABELS, s2 before s10, idx numeric.
-                "_key": (_LABEL_ORDER[label], int(session[1:]), int(m[2])),
+                # Natural order: label as in LABELS, then idx numeric (999 before 1000).
+                "_key": (_LABEL_ORDER[label], int(m[1])),
             })
     takes.sort(key=lambda c: c.pop("_key"))  # key() runs once per item
     unexpected.sort()

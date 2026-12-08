@@ -1,7 +1,7 @@
 # C++ extractor on real takes (P4)
 
-Machine: [HARDWARE.md](HARDWARE.md). Data: the 75 recorded takes (session s1,
-600 frames each at 30 fps), C++ shards from `extract`.
+Machine: [HARDWARE.md](HARDWARE.md). Data: the first 75 recorded takes
+(600 frames each at 30 fps), C++ shards from `extract`.
 
 ## Tracking (#20)
 
@@ -17,8 +17,8 @@ on every frame with fewer than 2 tracked hands.
 | unlimited_void (5, one hand) | 100%: it looks for a second hand every frame |
 | idle (15) | 0.2–84% |
 
-Hands leaving and coming back: in idle s1_001 both hands leave (0 hands from
-frame 387) and one is found again at frame 452; in idle s1_005, 0 hands from
+Hands leaving and coming back: in idle 001 both hands leave (0 hands from
+frame 387) and one is found again at frame 452; in idle 005, 0 hands from
 frame 265, one found again at 303.
 
 ## Parity with the Python extractor (#24, #21, #54)
@@ -59,53 +59,88 @@ Acceptance (mean < 2 px, presence > 95%) is met overall. Per label:
   x (median 71 px), and the landmarks agree within 8 px once swapped, so a
   sub-pixel difference flips the order. The other 11 (divine_dogs) are
   different detections, not a slot rule difference.
-- **Re-finding (#20):** in idle s1_001 and s1_005 the hand count matches
+- **Re-finding (#20):** in idle 001 and 005 the hand count matches
   MediaPipe through the frames where the hands leave and come back.
+
+### All 150 takes (#38)
+
+From `run_all` (README, Benchmarks), same comparison. Labels with 5 takes are
+the same takes as above.
+
+| Label | Takes | Presence agreement | Mean px | p95 px | Swapped / two-hand frames |
+|---|---|---|---|---|---|
+| chimera_shadow_garden | 5 | 88.83% | 1.22 | 5.94 | 0 / 2236 |
+| coffin_of_the_iron_mountain | 5 | 79.97% | 0.40 | 1.28 | 0 / 1798 |
+| divine_dogs | 15 | 73.20% | 9.71 | 51.70 | 44 / 3095 |
+| idle | 35 | 98.39% | 1.05 | 3.16 | 1 / 12909 |
+| ishigori | 15 | 99.18% | 0.07 | 0.19 | 0 / 8853 |
+| mahito_lower | 10 | 85.02% | 1.61 | 6.77 | 1 / 3619 |
+| mahito_upper | 10 | 89.58% | 0.61 | 3.37 | 0 / 4228 |
+| mahoraga | 15 | 99.59% | 0.71 | 1.77 | 14 / 8918 |
+| malevolent_shrine | 10 | 94.99% | 0.35 | 1.35 | 0 / 5399 |
+| nue | 5 | 100.00% | 0.28 | 1.14 | 1 / 3000 |
+| unlimited_void | 5 | 100.00% | 2.80 | 4.43 | 0 / 0 |
+| uro | 5 | 100.00% | 0.07 | 0.15 | 0 / 2986 |
+| yuta | 15 | 99.99% | 0.11 | 0.28 | 1 / 8998 |
+| **All** | **150** | **93.75%** | **1.32** | **4.60** | **62 / 66039** |
+
+Presence is now below 95% overall. C++ finds 7,773 hand slots MediaPipe misses
+(coffin 1,202, mahito_lower 1,613, mahito_upper 1,235: palms first, #72);
+MediaPipe finds 3,470 C++ misses, 3,063 of them in divine_dogs. There the
+overlapping hands go both ways and the two often track different hands, hence
+its 9.7 px.
 
 ## Python flow vs C++ + ONNX (#31)
 
-Same 75 takes (45,000 frames), output to fresh shards, AC power. Python: the
-regular flow, `extract_all` (MediaPipe, one process). C++: `extract.exe`
-(6 workers x 2 ORT threads, #28). Runs alternated C++ / Python, then a third C++ run.
+`run_all` (README, Benchmarks) on all 150 takes (90,000 frames), output to
+fresh shards; AC power, other apps closed, the laptop left alone overnight
+(results.csv rows of 2026-12-08). Python: the regular flow, `extract_all`
+(MediaPipe, one process). C++: `extract.exe` (6 workers x 2 ORT threads, #28).
+Runs alternated C++ / Python, then two more C++ runs.
 
 | Flow | Runs (s) | Median | Per frame | Speedup |
 |---|---|---|---|---|
-| Python (MediaPipe) | 2912, 2684 | 2798 s | 62.2 ms | 1x |
-| C++ + ONNX | 1025, 697, 569 | 697 s | 15.5 ms | **4.0x** |
+| Python (MediaPipe) | 1637 | 1637 s | 18.2 ms | 1x |
+| C++ + ONNX | 747, 765, 755 | 755 s | 8.4 ms | **2.2x** |
 
-C++ runs spread widely (laptop clocks under long load, [HARDWARE.md](HARDWARE.md));
-even the slowest is 2.6x faster than the fastest Python run.
+Earlier runs made while the laptop was in use measured 4.0x (first 75 takes,
+2026-12-06: Python 62.2 ms/frame) and 4.4x (150 takes, 2026-12-07: Python
+53.2 ms/frame, C++ median 1091 s). Busy and warm, the laptop slowed the
+one-process Python flow 3x per frame and the C++ extractor only 1.45x, which
+inflated the speedup. Measure on an idle machine.
 
-**Accuracy:** the `mlp_baseline` config trained on each flow's landmarks
-(train split, early stopping on val), test once:
+**Accuracy:** the `mlp_v2` config of [models.md](models.md) trained on each
+flow's landmarks (train split, early stopping on val), test once:
 
-| Landmarks | Test raw (9,000 frames) | Idle precision (raw) | Test clean |
+| Landmarks | Test raw (18,000 frames) | Idle precision (raw) | Test clean |
 |---|---|---|---|
-| Python | 88.03% | 0.626 | 100% (7,887 frames) |
-| C++ | **96.30%** | **0.848** | 99.95% (8,647 frames) |
+| Python | 88.25% | 0.751 | 98.60% (14,827 frames) |
+| C++ | **89.77%** | **0.775** | **98.72%** (15,386 frames) |
 
-Raw frames are the fair comparison (same frames, as in realtime). MediaPipe loses
-the hands in 3 whole takes (malevolent_shrine s1_003 in test, coffin s1_001 and
-s1_005 in train): raw recall malevolent_shrine 0.0, divine_dogs 0.47,
-mahito_lower 0.73. Its clean set is smaller and easier, so 100% there is not
-better. The gap is the hands MediaPipe misses (presence above, #72).
+The C++ row is `mlp_v2` itself (same landmarks, same seed). Raw frames are the
+fair comparison (same frames, as in realtime). The gap is mahito_lower, raw
+recall 0.74 vs 0.92, where MediaPipe misses hands (presence above);
+divine_dogs is low in both (0.45 vs 0.47, overlapping hands). With the first
+75 takes and the first model config the gap was wider (88.03% vs 96.30%).
 
 ## Where the time goes (#44)
 
-One take per label (13 takes, 7,800 frames), one run each. Python: the steps of
-`extract_take` timed one by one. C++: `extract.exe --profile`, stage times
-summed over the 6 workers, so ms/frame is per worker.
+The first take of each label (13 takes, 7,800 frames), one run each, in the
+same `run_all`. Python: the steps of `extract_take` timed one by one. C++:
+`extract.exe --profile`, stage times summed over the 6 workers, so ms/frame is
+per worker.
 
 | Stage | Python ms/frame | Share | C++ ms/frame (per worker) | Share |
 |---|---|---|---|---|
-| Decode (C++: waiting for the prefetch thread) | 0.89 | 1.3% | 0.15 | 0.2% |
-| BGR -> RGB, mp.Image | 0.45 | 0.7% | | |
-| Hand models (C++: palm + landmark) | 64.93 | 97.8% | 6.56 + 58.91 | 99.8% |
-| Results -> frame | 0.11 | 0.2% | | |
+| Decode (C++: waiting for the prefetch thread) | 0.57 | 3.3% | 0.09 | 0.2% |
+| BGR -> RGB, mp.Image | 0.21 | 1.2% | | |
+| Hand models (C++: palm + landmark) | 16.64 | 95.2% | 4.93 + 42.49 | 99.8% |
+| Results -> frame | 0.06 | 0.3% | | |
 | Write shards | 0.00 | 0.0% | 0.00 | 0.0% |
-| **Wall** | 521.8 s (66.9 ms/frame) | | 102.9 s (13.2 ms/frame) | |
+| **Wall** | 139.5 s (17.9 ms/frame) | | 66.8 s (8.6 ms/frame) | |
 
-The hand models are the bottleneck in both. Per frame they cost about the same
-(64.9 vs 65.5 ms per worker, the C++ workers sharing the cores): the speedup
-comes from running 6 takes at once (#28) with decode off the inference thread
-(#27), which the one-process Python flow does not do.
+The hand models are the bottleneck in both. Per frame a C++ worker spends
+47.4 ms in them, 2.8x Python's 16.6 ms: its 6 workers (12 ORT threads) share
+the 10 cores, 8 of them efficiency cores, while the Python process runs alone.
+The speedup comes only from running 6 takes at once (#28), with decode off the
+inference thread (#27).

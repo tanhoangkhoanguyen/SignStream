@@ -3,7 +3,7 @@
 import numpy as np
 import pytest
 
-from signstream.bench.latency import WARMUP_FRAMES, stage_percentiles
+from signstream.bench.latency import WARMUP_FRAMES, percentiles, stage_percentiles, stage_spans
 
 
 def write_log(path, rows):
@@ -31,3 +31,12 @@ def test_log_shorter_than_warmup_is_an_error(tmp_path):
     write_log(tmp_path / "log.csv", [(0, 10, 12)] * WARMUP_FRAMES)
     with pytest.raises(ValueError, match="warm-up"):
         stage_percentiles(tmp_path / "log.csv")
+
+
+def test_spans_of_several_logs_pool_into_one_percentile(tmp_path):
+    warmup = [(0, 1, 2)] * WARMUP_FRAMES
+    write_log(tmp_path / "a.csv", warmup + [(0, 10, 11), (0, 30, 31)])
+    write_log(tmp_path / "b.csv", warmup + [(0, 20, 21)])
+    (names, a), (_, b) = stage_spans(tmp_path / "a.csv"), stage_spans(tmp_path / "b.csv")
+    stats = percentiles(names, np.concatenate([a, b]))
+    assert stats["features"] == pytest.approx((20, np.percentile([10, 20, 30], 99)))

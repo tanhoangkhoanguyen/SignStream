@@ -6,6 +6,25 @@ features, `classified` = features to classifier, activation and combos done
 (#34), `displayed` = to the window drawn, `end_to_end` = all. Runs before #34
 have no `classified` stage: their `displayed` is the window alone.
 
+## Real takes replayed (#38)
+
+First step of `run_all` (README, Benchmarks): the first test take of each label
+(13 takes, 7,800 frames, one person seated) played through `realtime.exe --log`
+at 30 fps as camera input, 3 rounds; AC power, other apps closed, the laptop
+left alone. Median over the rounds of each round's p50 / p99 (ms):
+
+| Stage | p50 | p99 |
+|---|---|---|
+| features | 18.4 | 28.9 |
+| classified | 0.1 | 0.1 |
+| displayed | 1.2 | 1.9 |
+| **end_to_end** | **19.7** | **30.5** |
+
+42 of 7,800 frames dropped (0.5%); end-to-end p50 per round 19.6 / 19.8 /
+19.7 ms. The same replay on a busy, warm laptop (after hours of load, with antivirus
+scans and IDE indexing) gave p50 ~50 ms and 13% of frames dropped: measure on
+an idle machine.
+
 ## Window refresh: `waitKey(1)` vs `pollKey()`
 
 `cv::waitKey(1)` asks for 1 ms but sleeps until a Windows timer tick, so

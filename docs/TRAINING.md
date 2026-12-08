@@ -74,7 +74,8 @@ different label order.
 4. **Single-time activation:** average the class probabilities over the last
    10 frames; fire when the top sign beats the second by more than τ (`idle`
    left out). Another sign fires at once; the same sign again only after 15
-   `idle` frames in a row (0.5 s), so holding a sign fires it once.
+   `idle` frames in a row (0.5 s), so holding a sign fires it once. τ is
+   chosen with the model (`signstream.train.tau`) and stored in its metadata.
 5. Combo decoder: a combo's parts are kept, in any order and with no time
    limit, until the combo is complete; another sign drops them.
 

@@ -95,6 +95,10 @@ ctest --preset release         # C++ unit tests (GoogleTest)
 
 Binaries land in `build\Release\`, with required DLLs copied next to them.
 
+`realtime.exe` and the classifier tests need `models/classifier.onnx`, made by the
+training steps below from your own recorded takes (data and models are not
+versioned); without it those tests are skipped.
+
 ```powershell
 .\build\Release\hello_cv.exe data\sample.mp4   # prints resolution, fps, frame counts
 .\build\Release\hello_cv.exe --camera          # shows one webcam frame
@@ -145,25 +149,65 @@ uv run python -m signstream.train.export --name <run>  # -> models/classifier.on
 uv run python -m signstream.train.swap_rate            # hand-slot swaps per label and split
 ```
 
+## Results
+
+One laptop, CPU only ([bench/HARDWARE.md](bench/HARDWARE.md): Intel Core 7 150U,
+2 performance + 8 efficiency cores), AC power, idle. One person, 150 takes of
+20 s (13 labels), split by take.
+
+**ETL, 150 takes (90,000 frames)** ([bench/parity.md](bench/parity.md)):
+
+| Flow | Wall (median) | Per frame | Speedup |
+|---|---|---|---|
+| Python: MediaPipe, one process | 1637 s | 18.2 ms | 1x |
+| C++: 6 workers x 2 ONNX Runtime threads, prefetched decode | 755 s (3 runs) | 8.4 ms | **2.2x** |
+
+The speedup comes only from running 6 takes at once: per frame, a C++ worker's
+hand models take 47 ms against Python's 17 ms, the workers sharing the cores.
+The two flows agree on hand presence in 93.8% of frames, mean landmark error
+1.3 px.
+
+**Classifier** (`mlp_v2`, [bench/models.md](bench/models.md)):
+
+| Measure | Result |
+|---|---|
+| Cross-validation, 4 folds by take x 3 seeds | 99.13% ± 0.90% |
+| Test, cleaned frames | 98.72% (idle precision 1.000) |
+| Test, raw frames (no hands = idle, as in realtime) | 89.77% |
+| Trained on Python landmarks instead, test raw / cleaned | 88.25% / 98.60% |
+| Activation on spliced test streams, τ 0.9 | Levenshtein 0.856, reaction p50 0.30 s |
+
+**Realtime**, 13 test takes replayed at 30 fps, 3 rounds
+([bench/realtime.md](bench/realtime.md)): captured frame to display 19.7 ms p50,
+30.5 ms p99; 0.5% of frames dropped.
+
+Limits: one person in one setting, so the test cannot show how it does with
+other people, lighting or distance; live webcam runs are the real check.
+On raw frames the weak spot is the hand detector missing one of two overlapping
+hands (divine_dogs raw recall 0.47).
+
 ## Benchmarks
 
-One command reruns the headline numbers on every manifest take (needs the
-Release build and a trained run; hours, so on AC power with other apps closed):
+One command reruns the numbers above (needs the Release build and a trained
+run; ~1.5 h on an idle laptop: AC power, other apps closed, sleep and screen
+off disabled, since the first step opens the realtime window):
 
 ```sh
-uv run python -m signstream.bench.run_all   # --cpp-runs 3 --python-runs 1 --model mlp_v2
+uv run python -m signstream.bench.run_all   # --latency-rounds 3 --cpp-runs 3 --python-runs 1 --model mlp_v2
 ```
 
-| Step | Output | Recorded in |
+| Step, in order | Output | Recorded in |
 |---|---|---|
+| Realtime latency, first test take of each label replayed at 30 fps, median of rounds | `latency.json` | [bench/realtime.md](bench/realtime.md) |
 | ETL speed, C++ vs Python, runs alternated, median | `bench/results.csv` (issue 38) | [bench/parity.md](bench/parity.md) |
 | Landmark parity of the two flows | printed | [bench/parity.md](bench/parity.md) |
 | Model config trained on each flow's landmarks, test raw and clean | `accuracy.json` | [bench/parity.md](bench/parity.md) |
 | Time per stage, first take of each label | `bench/results.csv` (issue 44) | [bench/parity.md](bench/parity.md) |
-| Realtime latency, first test take of each label replayed at 30 fps | `latency.json` | [bench/realtime.md](bench/realtime.md) |
 
 JSON files and landmarks go to `data/bench/<time>/` (local only). One-off
 experiments (thread counts, INT8, refresh calls) stay in their bench pages.
+Speed and latency need an idle machine: runs on a busy laptop measured the
+speedup at 4x and latency at ~50 ms.
 
 ## References
 
